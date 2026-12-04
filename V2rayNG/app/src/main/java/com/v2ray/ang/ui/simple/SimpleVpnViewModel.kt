@@ -1309,20 +1309,33 @@ class SimpleVpnViewModel(application: Application) : AndroidViewModel(applicatio
         connectValidationJob?.cancel()
         _uiState.update { it.copy(isValidatingLicense = true) }
         connectValidationJob = viewModelScope.launch {
-            val stored = withContext(Dispatchers.IO) {
-                SubscriptionLicenseRepository.getStoredLicense()
-            }
-            if (stored == null) {
-                _uiState.update {
-                    it.copy(
-                        status = SimpleConnectionStatus.DISCONNECTED,
-                        isValidatingLicense = false,
-                        licenseValid = false,
-                        canConnect = false,
-                        licenseDialogVisible = true,
-                    )
+            val stored = when (val storedResult = withContext(Dispatchers.IO) {
+                SubscriptionLicenseRepository.readStoredLicense()
+            }) {
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Found -> storedResult.license
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Missing -> {
+                    _uiState.update {
+                        it.copy(
+                            status = SimpleConnectionStatus.DISCONNECTED,
+                            isValidatingLicense = false,
+                            licenseValid = false,
+                            canConnect = false,
+                            licenseDialogVisible = true,
+                        )
+                    }
+                    return@launch
                 }
-                return@launch
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable -> {
+                    LogUtil.e(AppConfig.TAG, "Subscription monitor: cannot read license before connect; not treating it as missing (${storedResult.reason})")
+                    _uiState.update {
+                        it.copy(
+                            status = SimpleConnectionStatus.DISCONNECTED,
+                            isValidatingLicense = false,
+                            message = app.getString(R.string.simple_license_network_error),
+                        )
+                    }
+                    return@launch
+                }
             }
 
             when (val result = withContext(Dispatchers.IO) {
