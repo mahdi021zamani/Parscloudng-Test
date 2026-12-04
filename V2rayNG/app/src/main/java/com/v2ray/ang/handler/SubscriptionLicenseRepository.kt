@@ -240,7 +240,12 @@ object SubscriptionLicenseRepository {
         }
     }
 
-    fun validate(key: String): ValidationResult {
+    /** All validation callers share the same cross-process lock so one-time challenges cannot race. */
+    fun validate(key: String): ValidationResult = MmkvManager.withSubscriptionValidationLock {
+        validateLocked(key)
+    }
+
+    private fun validateLocked(key: String): ValidationResult {
         if (!isValidKeyFormat(key)) return ValidationResult.Rejected("invalid")
 
         return try {
