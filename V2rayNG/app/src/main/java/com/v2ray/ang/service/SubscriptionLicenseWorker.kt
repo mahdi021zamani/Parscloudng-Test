@@ -27,44 +27,54 @@ class SubscriptionLicenseWorker(
 
     override fun doWork(): Result {
         LogUtil.w(AppConfig.TAG, "Subscription monitor: worker started; runAttemptCount=$runAttemptCount")
-        val license = SubscriptionLicenseRepository.getStoredLicense()
-        if (license == null) {
-            LogUtil.w(AppConfig.TAG, "Subscription monitor: no stored license; stopping any active core service")
-            stopActiveServices("stored license missing")
-            return Result.success()
-        }
-        LogUtil.w(AppConfig.TAG, "Subscription monitor: stored license found; validating with server")
-
-        return when (val result = SubscriptionLicenseRepository.validate(license.key)) {
-            is SubscriptionLicenseRepository.ValidationResult.Active -> {
-                LogUtil.w(AppConfig.TAG, "Subscription monitor: server validation ACTIVE")
-                if (SubscriptionLicenseRepository.saveActiveLicense(
-                    license.key, result.expiresAtMillis, result.serverTimeMillis
-                )) {
-                    LogUtil.w(AppConfig.TAG, "Subscription monitor: active license expiry saved")
-                    Result.success()
-                } else {
-                    LogUtil.w(AppConfig.TAG, "Subscription monitor: failed to save active license; retrying")
-                    Result.retry()
-                }
-            }
-
-            is SubscriptionLicenseRepository.ValidationResult.Rejected -> {
-                LogUtil.w(AppConfig.TAG, "Subscription monitor: server rejected saved license; requesting stop through service message channel")
-                stopActiveServices("server rejected saved license")
+        return when (val storedResult = SubscriptionLicenseRepository.readStoredLicense()) {
+            is SubscriptionLicenseRepository.StoredLicenseReadResult.Missing -> {
+                LogUtil.w(AppConfig.TAG, "Subscription monitor: no stored license; stopping any active core service")
+                stopActiveServices("stored license missing")
                 Result.success()
             }
 
-            SubscriptionLicenseRepository.ValidationResult.NetworkError -> {
-                val offlineAccess = SubscriptionLicenseRepository.hasOfflineAccess(license)
-                LogUtil.w(
-                    AppConfig.TAG,
-                    "Subscription monitor: validation ended with NETWORK_ERROR; offlineAccess=$offlineAccess"
-                )
-                // A failed request is not proof of revocation. When the 24-hour
-                // offline window ends, the app UI blocks new use; an existing tunnel
-                // is intentionally not stopped solely because connectivity is absent.
+            is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable -> {
+                // A storage/Keystore failure is not proof that the entitlement is absent.
+                // Keep the tunnel untouched and retry instead of issuing a false STOP.
+                LogUtil.e(AppConfig.TAG, "Subscription monitor: stored license unreadable; retrying without stopping VPN (${storedResult.reason})")
                 Result.retry()
+            }
+
+            is SubscriptionLicenseRepository.StoredLicenseReadResult.Found -> {
+                val license = storedResult.license
+                LogUtil.w(AppConfig.TAG, "Subscription monitor: stored license found; validating with server")
+                when (val result = SubscriptionLicenseRepository.validate(license.key)) {
+                    is SubscriptionLicenseRepository.ValidationResult.Active -> {
+                        LogUtil.w(AppConfig.TAG, "Subscription monitor: server validation ACTIVE")
+                        if (SubscriptionLicenseRepository.saveActiveLicense(
+                            license.key, result.expiresAtMillis, result.serverTimeMillis
+                        )) {
+                            LogUtil.w(AppConfig.TAG, "Subscription monitor: active license expiry saved")
+                            Result.success()
+                        } else {
+                            LogUtil.w(AppConfig.TAG, "Subscription monitor: failed to save active license; retrying")
+                            Result.retry()
+                        }
+                    }
+
+                    is SubscriptionLicenseRepository.ValidationResult.Rejected -> {
+                        LogUtil.w(AppConfig.TAG, "Subscription monitor: server rejected saved license; requesting stop through service message channel")
+                        stopActiveServices("server rejected saved license")
+                        Result.success()
+                    }
+
+                    SubscriptionLicenseRepository.ValidationResult.NetworkError -> {
+                        val offlineAccess = SubscriptionLicenseRepository.hasOfflineAccess(license)
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "Subscription monitor: validation ended with NETWORK_ERROR; offlineAccess=$offlineAccess"
+                        )
+                        // A failed request is not proof of revocation. The active-session
+                        // monitor enforces the 24-hour offline grant for an existing tunnel.
+                        Result.retry()
+                    }
+                }
             }
         }
     }
