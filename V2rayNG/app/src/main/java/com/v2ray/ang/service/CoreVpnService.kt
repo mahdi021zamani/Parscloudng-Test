@@ -118,36 +118,45 @@ class CoreVpnService : VpnService(), ServiceControl {
                 delay(SUBSCRIPTION_VALIDATION_INTERVAL_MILLIS)
                 if (!isCurrentSubscriptionSession(sessionId)) break
 
-                val license = runCatching { SubscriptionLicenseRepository.getStoredLicense() }
-                    .onFailure { LogUtil.e(AppConfig.TAG, "Subscription monitor: unable to read stored license", it) }
-                    .getOrNull()
-                if (license == null) {
-                    requestSubscriptionSessionStop(sessionId, "stored license missing")
-                    break
-                }
-
-                when (val result = SubscriptionLicenseRepository.validate(license.key)) {
-                    is SubscriptionLicenseRepository.ValidationResult.Active -> {
-                        val saved = SubscriptionLicenseRepository.saveActiveLicense(
-                            license.key,
-                            result.expiresAtMillis,
-                            result.serverTimeMillis,
-                        )
-                        LogUtil.i(AppConfig.TAG, "Subscription monitor: background validation ACTIVE; saved=${saved}")
-                    }
-
-                    is SubscriptionLicenseRepository.ValidationResult.Rejected -> {
-                        LogUtil.w(AppConfig.TAG, "Subscription monitor: background validation rejected status=${result.status}")
-                        requestSubscriptionSessionStop(sessionId, "server rejected license: ${result.status}")
+                when (val storedResult = SubscriptionLicenseRepository.readStoredLicense()) {
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Missing -> {
+                        requestSubscriptionSessionStop(sessionId, "stored license missing")
                         break
                     }
 
-                    SubscriptionLicenseRepository.ValidationResult.NetworkError -> {
-                        val offlineAccess = SubscriptionLicenseRepository.hasOfflineAccess(license)
-                        LogUtil.w(AppConfig.TAG, "Subscription monitor: background validation NETWORK_ERROR; offlineAccess=${offlineAccess}")
-                        if (!offlineAccess) {
-                            requestSubscriptionSessionStop(sessionId, "offline grace expired without successful validation")
-                            break
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable -> {
+                        // Storage/Keystore failures are not proof that the server revoked
+                        // the entitlement. Keep the tunnel up and retry on the next cycle.
+                        LogUtil.e(AppConfig.TAG, "Subscription monitor: stored license unreadable; keeping current session (${storedResult.reason})")
+                        continue
+                    }
+
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Found -> {
+                        val license = storedResult.license
+                        when (val result = SubscriptionLicenseRepository.validate(license.key)) {
+                            is SubscriptionLicenseRepository.ValidationResult.Active -> {
+                                val saved = SubscriptionLicenseRepository.saveActiveLicense(
+                                    license.key,
+                                    result.expiresAtMillis,
+                                    result.serverTimeMillis,
+                                )
+                                LogUtil.i(AppConfig.TAG, "Subscription monitor: background validation ACTIVE; saved=${saved}")
+                            }
+
+                            is SubscriptionLicenseRepository.ValidationResult.Rejected -> {
+                                LogUtil.w(AppConfig.TAG, "Subscription monitor: background validation rejected status=${result.status}")
+                                requestSubscriptionSessionStop(sessionId, "server rejected license: ${result.status}")
+                                break
+                            }
+
+                            SubscriptionLicenseRepository.ValidationResult.NetworkError -> {
+                                val offlineAccess = SubscriptionLicenseRepository.hasOfflineAccess(license)
+                                LogUtil.w(AppConfig.TAG, "Subscription monitor: background validation NETWORK_ERROR; offlineAccess=${offlineAccess}")
+                                if (!offlineAccess) {
+                                    requestSubscriptionSessionStop(sessionId, "offline grace expired without successful validation")
+                                    break
+                                }
+                            }
                         }
                     }
                 }
