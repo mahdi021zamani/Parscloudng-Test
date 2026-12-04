@@ -33,7 +33,6 @@ on:
       - "debug/personal-import-final-process-trace-2026-11-22"
       - "feature/parcloud-chrome-ui-complete-safe-merge-2026-11-24"
       - "feature/app-device-registration-limits-2026-11-24"
-      - "fix/background-subscription-revalidation-2026-12-05"
 
 permissions:
   contents: read
