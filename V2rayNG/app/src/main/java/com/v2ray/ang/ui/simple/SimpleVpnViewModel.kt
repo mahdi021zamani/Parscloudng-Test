@@ -217,20 +217,27 @@ class SimpleVpnViewModel(application: Application) : AndroidViewModel(applicatio
             }
             loadLocalState()
 
-            val storedLicense = withContext(Dispatchers.IO) {
-                SubscriptionLicenseRepository.getStoredLicense()
-            }
-            _uiState.update { it.copy(licenseExpiresAtMillis = storedLicense?.expiresAtMillis) }
-            if (storedLicense == null) {
-                // Do not start feed refresh before the first license is entered.
-                // Otherwise activation can race an in-flight refresh and its result
-                // may dismiss the license dialog or skip the post-activation refresh.
-                _uiState.update { it.copy(licenseDialogVisible = true) }
-            } else {
-                SubscriptionLicenseWorker.schedule(application)
-                // Restore entitlement state only. Do not refresh feeds or run ping
-                // tests on app launch/resume; users explicitly control refresh.
-                validateStoredLicense(storedLicense.key, showDialogOnFailure = false)
+            when (val storedResult = withContext(Dispatchers.IO) {
+                SubscriptionLicenseRepository.readStoredLicense()
+            }) {
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Found -> {
+                    val storedLicense = storedResult.license
+                    _uiState.update { it.copy(licenseExpiresAtMillis = storedLicense.expiresAtMillis) }
+                    SubscriptionLicenseWorker.schedule(application)
+                    // Restore entitlement state only. Do not refresh feeds or run ping
+                    // tests on app launch/resume; users explicitly control refresh.
+                    validateStoredLicense(storedLicense.key, showDialogOnFailure = false)
+                }
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Missing -> {
+                    // Do not start feed refresh before the first license is entered.
+                    _uiState.update { it.copy(licenseDialogVisible = true) }
+                }
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable -> {
+                    LogUtil.e(AppConfig.TAG, "Subscription monitor: saved license unreadable during startup; preserving current entitlement state (${storedResult.reason})")
+                    _uiState.update {
+                        it.copy(message = application.getString(R.string.simple_license_network_error))
+                    }
+                }
             }
         }
 
@@ -242,31 +249,49 @@ class SimpleVpnViewModel(application: Application) : AndroidViewModel(applicatio
             while (isActive) {
                 delay(30_000)
                 val state = _uiState.value
-                val stored = withContext(Dispatchers.IO) {
-                    SubscriptionLicenseRepository.getStoredLicense()
-                }
-                val offlineAccess = stored != null && withContext(Dispatchers.IO) {
-                    SubscriptionLicenseRepository.hasOfflineAccess(stored)
-                }
-
-                if (state.licenseValid && !offlineAccess) {
-                    LogUtil.w(AppConfig.TAG, "Subscription monitor: offline entitlement unavailable; locking app UI")
-                    _uiState.update {
-                        it.copy(
-                            licenseValid = false,
-                            canConnect = false,
-                            licenseDialogVisible = true,
-                            message = getApplication<Application>().getString(R.string.simple_license_network_error),
-                        )
+                when (val storedResult = withContext(Dispatchers.IO) {
+                    SubscriptionLicenseRepository.readStoredLicense()
+                }) {
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Found -> {
+                        val stored = storedResult.license
+                        val offlineAccess = withContext(Dispatchers.IO) {
+                            SubscriptionLicenseRepository.hasOfflineAccess(stored)
+                        }
+                        if (state.licenseValid && !offlineAccess) {
+                            LogUtil.w(AppConfig.TAG, "Subscription monitor: offline entitlement unavailable; locking app UI")
+                            _uiState.update {
+                                it.copy(
+                                    licenseValid = false,
+                                    canConnect = false,
+                                    licenseDialogVisible = true,
+                                    message = getApplication<Application>().getString(R.string.simple_license_network_error),
+                                )
+                            }
+                        } else if (!state.licenseValid && !offlineAccess &&
+                            !_uiState.value.isValidatingLicense
+                        ) {
+                            // A successful online validation is required to restore access.
+                            LogUtil.i(AppConfig.TAG, "Subscription monitor: retrying online validation for locked license")
+                            validateStoredLicense(stored.key, showDialogOnFailure = true)
+                        }
                     }
-                } else if (!state.licenseValid && stored != null && !offlineAccess &&
-                    !_uiState.value.isValidatingLicense
-                ) {
-                    // The saved license previously had an offline grant, but its
-                    // grace period has ended. A successful server response is the
-                    // only way to restore access; NetworkError/Rejected stay locked.
-                    LogUtil.i(AppConfig.TAG, "Subscription monitor: retrying online validation for locked license")
-                    validateStoredLicense(stored.key, showDialogOnFailure = true)
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Missing -> {
+                        if (state.licenseValid) {
+                            LogUtil.w(AppConfig.TAG, "Subscription monitor: stored entitlement is missing; locking app UI")
+                            _uiState.update {
+                                it.copy(
+                                    licenseValid = false,
+                                    canConnect = false,
+                                    licenseDialogVisible = true,
+                                    message = getApplication<Application>().getString(R.string.simple_license_network_error),
+                                )
+                            }
+                        }
+                    }
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable -> {
+                        // Do not convert a temporary Keystore/MMKV failure into a false expiry.
+                        LogUtil.e(AppConfig.TAG, "Subscription monitor: unable to read local entitlement; retrying next cycle (${storedResult.reason})")
+                    }
                 }
             }
         }
@@ -300,22 +325,32 @@ class SimpleVpnViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
-            val stored = withContext(Dispatchers.IO) {
-                SubscriptionLicenseRepository.getStoredLicense()
-            }
-            if (stored == null) {
-                _uiState.update {
-                    it.copy(
-                        isValidatingLicense = false,
-                        licenseValid = false,
-                        canConnect = false,
-                        licenseDialogVisible = true,
-                    )
+            when (val storedResult = withContext(Dispatchers.IO) {
+                SubscriptionLicenseRepository.readStoredLicense()
+            }) {
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Found -> {
+                    validateStoredLicense(storedResult.license.key, showDialogOnFailure = true)
                 }
-                return@launch
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Missing -> {
+                    _uiState.update {
+                        it.copy(
+                            isValidatingLicense = false,
+                            licenseValid = false,
+                            canConnect = false,
+                            licenseDialogVisible = true,
+                        )
+                    }
+                }
+                is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable -> {
+                    LogUtil.e(AppConfig.TAG, "Subscription monitor: resume license read failed; preserving existing UI entitlement (${storedResult.reason})")
+                    _uiState.update {
+                        it.copy(
+                            isValidatingLicense = false,
+                            message = getApplication<Application>().getString(R.string.simple_license_network_error),
+                        )
+                    }
+                }
             }
-
-            validateStoredLicense(stored.key, showDialogOnFailure = true)
             // Feed refresh remains user-driven. License validation on resume must
             // not unexpectedly refresh whichever protocol tab happens to be selected.
         }
