@@ -188,6 +188,10 @@ jobs:
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/parscloud-signing.jks" >> "$GITHUB_ENV"
 
       - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd V2rayNG
           echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -200,9 +204,9 @@ jobs:
             -PpattngVersion="${{ inputs.release_tag || 'V26.11.24-device-limits-test' }}" \
             "${GRADLE_ARGS[@]}" \
             -Pandroid.injected.signing.store.file="$ANDROID_KEYSTORE_FILE" \
-            -Pandroid.injected.signing.store.password="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
-            -Pandroid.injected.signing.key.alias="${{ secrets.ANDROID_KEY_ALIAS }}" \
-            -Pandroid.injected.signing.key.password="${{ secrets.ANDROID_KEY_PASSWORD }}"
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
 
       - name: Upload arm64-v8a APK
         if: success()
