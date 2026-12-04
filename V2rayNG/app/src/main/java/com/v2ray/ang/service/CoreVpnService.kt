@@ -23,6 +23,7 @@ import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.ServiceSessionContract
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SubscriptionLicenseRepository
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.handler.SettingsManager
@@ -157,7 +158,7 @@ class CoreVpnService : VpnService(), ServiceControl {
 
     private fun isCurrentSubscriptionSession(sessionId: Long): Boolean =
         isRunning && activeSessionId == sessionId &&
-            sessionGate.owner?.sessionId == sessionId &&
+            MmkvManager.getActiveServiceSession() == sessionId &&
             !MmkvManager.isServiceSessionRetired(sessionId)
 
     /** Stop only the session that was validated; never stop a newer replacement session. */
