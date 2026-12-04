@@ -124,35 +124,60 @@ object SubscriptionLicenseRepository {
         return StoredLicense(key, expiry, serverTime, elapsed, boot)
     }
 
-    fun getStoredLicense(): StoredLicense? {
-        val stored = MmkvManager.decodeSettingsString(STORAGE_KEY).orEmpty()
-        if (stored.isBlank()) return null
-        val plainText = if (stored.startsWith(ENCRYPTED_PREFIX)) {
+    sealed class StoredLicenseReadResult {
+        data class Found(val license: StoredLicense) : StoredLicenseReadResult()
+        data object Missing : StoredLicenseReadResult()
+        data class Unreadable(val reason: String) : StoredLicenseReadResult()
+    }
+
+    /**
+     * Distinguishes a genuinely absent entitlement from a transient MMKV/Keystore
+     * read failure. A read failure must never be treated as server-side revocation.
+     */
+    fun readStoredLicense(): StoredLicenseReadResult {
+        val containsKey = runCatching { MmkvManager.containsSettingsKey(STORAGE_KEY) }
+            .getOrElse {
+                LogUtil.e(AppConfig.TAG, "SubscriptionLicenseRepository: unable to inspect stored license key", it)
+                return StoredLicenseReadResult.Unreadable("storage key inspection failed")
+            }
+        if (!containsKey) return StoredLicenseReadResult.Missing
+
+        val stored = runCatching { MmkvManager.decodeSettingsString(STORAGE_KEY) }
+            .getOrElse {
+                LogUtil.e(AppConfig.TAG, "SubscriptionLicenseRepository: unable to read stored license", it)
+                return StoredLicenseReadResult.Unreadable("license storage read failed")
+            } ?: return StoredLicenseReadResult.Unreadable("license key exists but value is unreadable")
+
+        if (stored.isBlank()) return StoredLicenseReadResult.Unreadable("stored license value is blank")
+        val isEncrypted = stored.startsWith(ENCRYPTED_PREFIX)
+        val plainText = if (isEncrypted) {
             runCatching { decryptRecord(stored) }.getOrElse {
                 LogUtil.e(AppConfig.TAG, "SubscriptionLicenseRepository: encrypted license could not be opened", it)
-                return null
+                return StoredLicenseReadResult.Unreadable("license decryption failed")
             }
         } else {
-            // Migrate records created by earlier app versions. Do not keep using or
-            // retaining plaintext if the encrypted replacement cannot be persisted.
             stored
         }
-        val license = parseStoredRecord(plainText) ?: return null
-        if (!stored.startsWith(ENCRYPTED_PREFIX)) {
-            // Encrypt legacy records without inventing trusted server-time metadata.
-            // Such records remain readable, but cannot grant offline access until
-            // the next successful online validation refreshes their metadata.
+
+        val license = parseStoredRecord(plainText)
+            ?: return StoredLicenseReadResult.Unreadable("stored license record is malformed")
+
+        if (!isEncrypted) {
+            // Preserve the original record if migration cannot be persisted. Deleting
+            // it here would turn a temporary storage failure into a false missing license.
             val migrated = runCatching {
                 MmkvManager.encodeSettings(STORAGE_KEY, encryptRecord(plainText))
             }.getOrDefault(false)
             if (!migrated) {
-                MmkvManager.encodeSettings(STORAGE_KEY, null)
-                LogUtil.e(AppConfig.TAG, "SubscriptionLicenseRepository: legacy license migration failed")
-                return null
+                LogUtil.e(AppConfig.TAG, "SubscriptionLicenseRepository: legacy license migration failed; original record preserved")
+                return StoredLicenseReadResult.Unreadable("legacy license migration failed")
             }
         }
-        return license
+        return StoredLicenseReadResult.Found(license)
     }
+
+    fun getStoredLicense(): StoredLicense? =
+        (readStoredLicense() as? StoredLicenseReadResult.Found)?.license
 
     fun saveActiveLicense(key: String, expiresAtMillis: Long, serverTimeMillis: Long): Boolean {
         if (!isValidKeyFormat(key) || serverTimeMillis <= 0L || expiresAtMillis <= serverTimeMillis) return false
