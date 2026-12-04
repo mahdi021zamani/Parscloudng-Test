@@ -1215,9 +1215,10 @@ class SimpleVpnViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun validateStoredLicense(key: String, showDialogOnFailure: Boolean) {
         ImportDiagnosticLog.record(getApplication(), "VM license validation started showDialogOnFailure=$showDialogOnFailure")
         _uiState.update { it.copy(isValidatingLicense = true) }
-        val stored = withContext(Dispatchers.IO) {
-            SubscriptionLicenseRepository.getStoredLicense()
+        val storedReadResult = withContext(Dispatchers.IO) {
+            SubscriptionLicenseRepository.readStoredLicense()
         }
+        val stored = (storedReadResult as? SubscriptionLicenseRepository.StoredLicenseReadResult.Found)?.license
         val validationResult = withContext(Dispatchers.IO) {
             SubscriptionLicenseRepository.validate(key)
         }
@@ -1262,19 +1263,34 @@ class SimpleVpnViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             SubscriptionLicenseRepository.ValidationResult.NetworkError -> {
-                val offlineAccess = stored != null && withContext(Dispatchers.IO) {
-                    SubscriptionLicenseRepository.hasOfflineAccess(stored)
-                }
-                _uiState.update {
-                    it.copy(
-                        isValidatingLicense = false,
-                        licenseValid = offlineAccess,
-                        canConnect = offlineAccess && canConnectForSource(it.selectedSourceId),
-                        // Network failure is not revocation; only a valid offline grant
-                        // may keep the app unlocked.
-                        licenseDialogVisible = showDialogOnFailure && !offlineAccess,
-                        message = if (offlineAccess) null else getApplication<Application>().getString(R.string.simple_license_network_error),
+                if (storedReadResult is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable) {
+                    // A failed local read is not proof that the offline grant expired.
+                    // Preserve the current entitlement state and retry on the next resume/monitor cycle.
+                    LogUtil.e(
+                        AppConfig.TAG,
+                        "VM license validation: stored entitlement unreadable after network error; preserving current UI state (${storedReadResult.reason})"
                     )
+                    _uiState.update {
+                        it.copy(
+                            isValidatingLicense = false,
+                            message = getApplication<Application>().getString(R.string.simple_license_network_error),
+                        )
+                    }
+                } else {
+                    val offlineAccess = stored != null && withContext(Dispatchers.IO) {
+                        SubscriptionLicenseRepository.hasOfflineAccess(stored)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isValidatingLicense = false,
+                            licenseValid = offlineAccess,
+                            canConnect = offlineAccess && canConnectForSource(it.selectedSourceId),
+                            // Network failure is not revocation; only a valid offline grant
+                            // may keep the app unlocked.
+                            licenseDialogVisible = showDialogOnFailure && !offlineAccess,
+                            message = if (offlineAccess) null else getApplication<Application>().getString(R.string.simple_license_network_error),
+                        )
+                    }
                 }
             }
         }
