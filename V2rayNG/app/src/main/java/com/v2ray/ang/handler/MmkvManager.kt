@@ -87,6 +87,11 @@ object MmkvManager {
     private val subStorage by lazy { MMKV.mmkvWithID(ID_SUB, MMKV.MULTI_PROCESS_MODE) }
     private val assetStorage by lazy { MMKV.mmkvWithID(ID_ASSET, MMKV.MULTI_PROCESS_MODE) }
     private val settingsStorage by lazy { MMKV.mmkvWithID(ID_SETTING, MMKV.MULTI_PROCESS_MODE) }
+    // Dedicated cross-process lock for the one-time device challenge + validation pair.
+    // Keep it separate from profile/settings storage so network I/O never blocks app data writes.
+    private val subscriptionValidationLockStorage by lazy {
+        MMKV.mmkvWithID("SUBSCRIPTION_VALIDATION_LOCK", MMKV.MULTI_PROCESS_MODE)
+    }
 
     private inline fun <T> withProfileIndexLock(block: () -> T): T {
         return synchronized(mainStorage) {
@@ -95,6 +100,21 @@ object MmkvManager {
                 block()
             } finally {
                 mainStorage.unlock()
+            }
+        }
+    }
+
+    /**
+     * Serializes subscription challenge/validation across the UI, WorkManager,
+     * and VPN daemon processes without locking profile or settings storage.
+     */
+    internal fun <T> withSubscriptionValidationLock(block: () -> T): T {
+        return synchronized(subscriptionValidationLockStorage) {
+            subscriptionValidationLockStorage.lock()
+            try {
+                block()
+            } finally {
+                subscriptionValidationLockStorage.unlock()
             }
         }
     }
@@ -1114,6 +1134,11 @@ object MmkvManager {
      */
     fun decodeSettingsString(key: String): String? {
         return settingsStorage.decodeString(key)
+    }
+
+    /** True when the key is present, even if its value cannot currently be decoded. */
+    fun containsSettingsKey(key: String): Boolean {
+        return settingsStorage.containsKey(key)
     }
 
     /**
