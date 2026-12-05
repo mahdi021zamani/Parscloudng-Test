@@ -53,6 +53,9 @@ object LanternTunRequestParser {
 
         val inet4 = readPrefixes(json, "inet4_address", ipv6 = false)
         val inet6 = readPrefixes(json, "inet6_address", ipv6 = true)
+        if (inet6.isNotEmpty()) {
+            require(mtu >= 1280) { "IPv6 requires an MTU of at least 1280" }
+        }
         // PARSCLOUD's current private-address/split-routing integration needs
         // an IPv4 interface address; fail closed rather than building a
         // partially configured tunnel that cannot pass the session checks.
