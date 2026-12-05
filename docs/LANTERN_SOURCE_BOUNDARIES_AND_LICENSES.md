@@ -19,9 +19,25 @@ No runtime integration or APK change is made by this document.
 - That module is replaced by `./third_party/radiance`; therefore the actual
   engine source compiled by the upstream bridge is the vendored Radiance tree,
   not a fresh download of the module at build time.
-- The vendored tree contains an Android-specific change in
-  `vpn/boxoptions_default.go` that forces the gVisor TUN stack. This is a
-  functional patch and must not be silently lost during an engine update.
+- A full comparison of the upstream Radiance commit with the MSN-GUARD
+  v3.4.5 vendored tree found 429 upstream files, 431 vendor files, no missing
+  upstream files, 10 changed files and two added files.
+- The 10 changed files include Iran-pool fail-closed filtering and persisted
+  server-manager filtering (`backend/radiance.go`, `servers/manager.go`,
+  `vpn/hostaccess.go`), Iran-pool/IPv6/rule-set behavior
+  (`vpn/boxoptions.go`), the Android gVisor + endpoint-independent NAT patch
+  (`vpn/boxoptions_default.go`), dependency pins (`go.mod`, `go.sum`), and
+  regression tests. The two added files are a build-tagged staging probe and
+  a pool-pin test.
+- The exact 12-file vendor overlay is now preserved under
+  `V2rayNG/lantern/radiance-overrides/`, and the upstream Radiance commit is
+  pinned as a Git submodule under `V2rayNG/lantern/radiance/`. The
+  `apply-radiance-overrides.sh` script checks every Git blob hash before and
+  after applying the overlay. The complete inventory is in
+  `V2rayNG/lantern/RADIANCE_VENDOR_DELTA.md`.
+- The upstream and vendor Radiance `LICENSE` files have identical Git blob
+  SHA `f288702d2fa16d3cdf0035b15a9fcbc552cd88e7`; preserve GPL-3.0 and all
+  notices.
 - The upstream Android build uses Go 1.26.10, NDK 26.3.11579264 and the tags
   `with_gvisor,with_quic,with_wireguard,with_utls,with_grpc`.
 
@@ -53,9 +69,10 @@ obligations before release.
    PARSCLOUD. Implement a PARSCLOUD-owned adapter independently against the
    documented engine/platform contract. Keep its code, tests and lifecycle
    separate from the existing V2Ray/WireGuard paths.
-4. Keep any local Radiance patch as a small, explicit patch with a test that
-   proves the Android TUN stack selection. During an engine bump, rebase or
-   re-evaluate that patch rather than overwriting the vendor tree blindly.
+4. Keep the complete 12-file vendor delta as an explicit, hash-verified
+   overlay. During an engine bump, rebase or re-evaluate each changed file,
+   dependency pin and regression test rather than overwriting the vendor tree
+   blindly.
 5. Generate a complete dependency notice/SBOM inventory for the exact APK
    build, preserve required license texts, and make the corresponding source
    and build instructions available as required by the applicable licenses.
@@ -95,5 +112,7 @@ Before producing or distributing an APK containing Lantern:
 - obtain a qualified legal review if the distribution model or proprietary
   elements make the copyleft boundary uncertain.
 
+The pinned source and overlay are maintenance groundwork only; the Go sidecar
+adapter, Android TUN handoff, service integration and UI are not implemented.
 No Production, Worker, D1, Build 137 or Build 139 changes are authorized by
 this work.
