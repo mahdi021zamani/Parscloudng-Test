@@ -38,7 +38,7 @@ Reference inspected: mbm110/MSN-GUARD, tag v3.4.5.
 
 - PARSCLOUD repository root contains GPL-3.0.
 - MSN-GUARD third-party notices identify Radiance as GPL-3.0. GPL-3.0 can be combined with AGPL-3.0 under GPLv3 section 13, but copied MSN-GUARD wrapper code carries its own source-license obligations. Prefer writing a PARSCLOUD adapter independently and preserving Radiance license/copyright notices.
-- The reference Radiance pin needs reconciliation before vendoring: THIRD_PARTY_NOTICES.md names revision 0f837799e530773ac50e175d9924314e6964d764, while core/lanternbridge/go.mod requires upstream revision 0c920c73b969 and replaces it with third_party/radiance. Do not assume these are identical.
+- The reference Radiance pin needs reconciliation before vendoring: THIRD_PARTY_NOTICES.md names revision 0f837799e530773ac50e175d9924314e6964d764, while core/lanternbridge/go.mod requires upstream revision 0c920c73b969be7e2e9a70f6b9591bb892b7e754 and replaces it with third_party/radiance. GitHub's upstream compare confirms 0f837 is an ancestor of 0c920 with 36 commits between them. The vendored tree also contains an Android-specific gVisor adaptation. Do not assume the notice pin, module pin, and vendored tree are identical; establish the exact vendored source base and local patch before adopting it.
 - The reference has a local Radiance fork/patch forcing gVisor for Android sidecar operation. Determine the exact patch and its license before adopting it.
 - Generate a complete dependency/license inventory for the final APK and preserve required notices/source availability.
 
