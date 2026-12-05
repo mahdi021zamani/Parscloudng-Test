@@ -72,6 +72,21 @@ class LanternTunHandoffLoopTest {
     }
 
     @Test
+    fun ownerRetriesTunCloseFailureWithoutLosingDescriptorReference() {
+        val tun = FakeTun(45).apply { failFirstClose = true }
+        val owner = LanternTunHandleOwner()
+        owner.replace(tun)
+
+        val first = runCatching { owner.close() }
+        assertTrue(first.isFailure)
+        assertTrue(owner.hasHandle())
+
+        owner.close()
+        assertFalse(owner.hasHandle())
+        assertEquals(2, tun.closeCount)
+    }
+
+    @Test
     fun ownerCanBeClosedWhenNoTunWasEverTransferred() {
         val owner = LanternTunHandleOwner()
         owner.close()
@@ -109,8 +124,15 @@ class LanternTunHandoffLoopTest {
         override val fileDescriptor = FileDescriptor()
         override val diagnosticFd: Int = fd
         var closed = false
+        var closeCount = 0
+        var failFirstClose = false
 
         override fun close() {
+            closeCount++
+            if (failFirstClose) {
+                failFirstClose = false
+                throw IllegalStateException("simulated close failure")
+            }
             closed = true
         }
     }
