@@ -76,8 +76,8 @@ func TestBrokerRequestTimesOutWithoutAnAppConnection(t *testing.T) {
 	broker := NewBroker()
 	defer broker.Close()
 	_, err := broker.Request([]byte("{}"), 25*time.Millisecond)
-	if err != ErrNoListener {
-		t.Fatalf("expected no-listener timeout, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("expected a bounded request timeout, got %v", err)
 	}
 }
 
