@@ -3,7 +3,7 @@
 Status: architecture-only preparation. No PARSCLOUD runtime code, UI, native binary, Worker, D1, or Production configuration is changed in this branch.
 
 PARSCLOUD base: combined test branch commit 38f085fcb6279b8d34a4b96ef49be6c4770d6c73.
-Reference: user-supplied source archive MSN-GUARD-3.4.5.zip (inspected locally). The ZIP does not contain Git metadata, so its exact upstream commit cannot be authenticated from the archive alone.
+Reference: user-supplied source archive MSN-GUARD-3.4.5.zip (inspected locally). Archive SHA-256: 9f54acbbb4bc41a99e74426f27f2a1cc5a4697a4b8bbcdbe59503ee64e4c3186. The ZIP does not contain Git metadata, so its exact upstream commit cannot be authenticated from the archive alone.
 
 ## Important source-archive identity caveat
 
