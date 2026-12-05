@@ -29,7 +29,8 @@ The source itself documents that this is a split-process equivalent of the refer
 - Android NDK: `26.3.11579264`.
 - CGO Android PIE executable, built as `./cmd/lanternsidecar`.
 - Build tags: `with_gvisor,with_quic,with_wireguard,with_utls,with_grpc`.
-- Radiance module pin in `go.mod`: `v0.0.0-20261121161923-0c920c73b969`, but a local `replace` points at `core/lanternbridge/third_party/radiance`. The vendored source and local patches therefore matter more than the proxy version alone.
+- Radiance module pin in `go.mod`: `v0.0.0-20261121161923-0c920c73b969`, but a local `replace` points at `core/lanternbridge/third_party/radiance`.
+- A full tree comparison against upstream commit `0c920c73b969be7e2e9a70f6b9591bb892b7e754` found 429 upstream files, 431 vendor files, 10 modified files and two added files. The fork delta includes Iran-pool fail-closed filtering, persisted manager filtering, IPv6/rule-set changes, dependency pins, and the Android gVisor + endpoint-independent NAT patch. It is not safe to treat this as a one-file patch.
 - The script verifies Go modules and runs local Go tests before compiling Android sidecars.
 - Upstream Gradle packages the sidecar as `liblantern.so` under `jniLibs` and uses legacy native-library packaging because it executes the PIE from `nativeLibraryDir`.
 
@@ -60,17 +61,29 @@ The current PARSCLOUD `CoreVpnService` uses a non-null `lateinit mInterface`, al
 
 ## Proposed implementation sequence
 
-1. **Native-source import only:** bring in the exact `core/lanternbridge` source, its local Radiance replacement, build script, and required notices. Pin every dependency and record the vendored Radiance commit/hash. Do not copy unrelated MSN-GUARD features.
-2. **Build-only proof:** add a dedicated Gradle task for arm64-v8a and prove `liblantern.so` builds in GitHub Actions without changing runtime behavior.
-3. **Isolated Kotlin engine:** port only the sidecar process/control API, generation cancellation, and TUN handoff protocol. Use a private app data directory and random per-process control token; never expose a control listener beyond loopback.
+1. **Engine source pin:** pin upstream Radiance as a Git submodule at
+   `0c920c73b969be7e2e9a70f6b9591bb892b7e754` and preserve the exact 12-file
+   GPL-3.0 v3.4.5 vendor overlay under `V2rayNG/lantern/radiance-overrides`.
+   Do not copy the AGPL-3.0 `core/lanternbridge` adapter wholesale.
+2. **Source verification:** run the overlay hash checks and Go regression tests
+   for `vpn`, `servers` and `backend`. Keep the exact dependency pins and
+   license notices.
+3. **PARSCLOUD-owned sidecar:** implement the small Go bridge independently
+   against Radiance's public backend/platform interfaces, then build only
+   arm64-v8a. Use a private app data directory and private control channel;
+   never expose a control listener beyond loopback.
+4. **Android handoff adapter:** implement generation cancellation and the
+   engine-driven TUN handoff protocol with explicit descriptor ownership.
 4. **Service lifecycle:** add a mutually exclusive transport/session mode to the existing CoreVpnService. Lantern uses its engine-provided TUN options; V2Ray/WireGuard continue through the existing HEV/CoreServiceManager path.
 5. **UI selection:** expose Lantern as a separate method only after the service path builds. Do not alter the V2Ray or WireGuard source tabs.
 6. **Tests:** build, install as a parallel package, connect/disconnect/reconnect Lantern, cancel subscription in background, test 24-hour offline-grace logic, force-stop/kill sidecar, replace sessions during startup, then regression-test V2Ray and WireGuard.
 
 ## Current safety status
 
-- This PR remains documentation-only.
-- No PARSCLOUD runtime code, Gradle build, native binary, Worker, D1, Build 137, Production Worker, or existing test APK has been changed by this note.
+- The Draft PR now includes isolated Kotlin parser/route-plan/session groundwork, unit tests, a pinned Radiance submodule and the exact 12-file vendor overlay.
+- The corrected Kotlin/Gradle CI passed at commit `ee74c9d2ac1d87f70491be0786545b35580ba3cf`.
+- The dedicated Radiance source-overlay workflow is being validated. Its first attempts exposed and corrected two setup issues: preserving the pre-existing submodule entries and adding the overlay files to the Git tree.
+- No Lantern runtime connection path, APK, UI tab, Worker, D1, Build 137, Production Worker, or existing test APK has been changed.
 - Do not merge this PR or start a production deployment as part of the Lantern experiment.
 - License notices and distribution obligations must be reviewed before publishing. Repository-level licenses do not by themselves determine the license of every vendored dependency; inspect each component and the exact local modifications.
 
