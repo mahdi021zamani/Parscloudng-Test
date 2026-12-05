@@ -32,3 +32,10 @@ jobs:
           gofmt -w .
           go test -race -count=1 ./...
           go vet ./...
+      - name: Cross-compile relay for Android arm64
+        working-directory: V2rayNG/lantern/handoff-relay
+        env:
+          GOOS: android
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go build ./...
