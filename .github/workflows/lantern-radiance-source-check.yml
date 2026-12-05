@@ -37,6 +37,15 @@ jobs:
       - name: Verify and apply exact v3.4.5 overlay
         run: bash V2rayNG/lantern/apply-radiance-overrides.sh
 
+      - name: Verify applied ruleset test source
+        working-directory: V2rayNG/lantern/radiance
+        run: |
+          echo '--- applied test source ---'
+          sed -n '500,518p' vpn/boxoptions_test.go
+          echo '--- applied blob ---'
+          git hash-object vpn/boxoptions_test.go
+          echo '--- expected overlay blob ---'
+          git -C ../../.. rev-parse HEAD
       - name: Test patched Radiance packages
         working-directory: V2rayNG/lantern/radiance
         run: go test ./vpn ./servers ./backend
