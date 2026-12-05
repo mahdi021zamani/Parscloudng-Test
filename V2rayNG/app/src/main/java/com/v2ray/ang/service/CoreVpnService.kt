@@ -395,6 +395,21 @@ class CoreVpnService : VpnService(), ServiceControl {
             }
             return
         }
+        if (!request.engineMode.hasRuntimeImplementation) {
+            LogUtil.e(
+                AppConfig.TAG,
+                "StartCore-VPN: refusing engine=${request.engineMode.wireValue}; its isolated runtime is not integrated yet",
+            )
+            MmkvManager.retireServiceSession(request.sessionId)
+            sessionGate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+            val promoted = sessionGate.finishTeardown()
+            if (promoted != null) {
+                startSession(promoted)
+            } else if (sessionGate.finishServiceIfIdle()) {
+                stopSelf(latestStartId)
+            }
+            return
+        }
         if (!MmkvManager.setActiveServiceSession(request.sessionId)) {
             LogUtil.w(AppConfig.TAG, "StartCore-VPN: session was retired before ownership could be acquired")
             sessionGate.clearOwner()
