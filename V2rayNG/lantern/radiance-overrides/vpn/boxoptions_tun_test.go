@@ -73,7 +73,6 @@ func setHasGlobalIPv6(t *testing.T, v6 bool) {
 	hasGlobalIPv6 = func() bool { return v6 }
 	t.Cleanup(func() { hasGlobalIPv6 = orig })
 }
-}
 
 func TestBaseRoutingRules_RejectsTunSelfDial(t *testing.T) {
 	rules := baseRoutingRules()

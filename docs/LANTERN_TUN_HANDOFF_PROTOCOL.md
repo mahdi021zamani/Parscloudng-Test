@@ -86,52 +86,6 @@ creating a TUN:
 These are requirements for PARSCLOUD; they are not claims that the reference
 implementation already enforces every item.
 
-## PARSCLOUD policy overlay (must be preserved)
-
-The current PARSCLOUD `CoreVpnService.configureNetworkSettings()` applies
-user settings in addition to the basic tunnel interface:
-
-- The interface IPv4 address comes from
-  `SettingsManager.getCurrentVpnInterfaceAddressConfig()` and the normal
-  interface MTU from `SettingsManager.getVpnMtu()`.
-- When `SettingsManager.routingRulesetsBypassLan()` is true, IPv4 uses
-  `AppConfig.ROUTED_IP_LIST` instead of a default route. Otherwise it uses
-  `0.0.0.0/0`.
-- IPv6 is only added when `PREF_IPV6_ENABLED` is enabled. In bypass-LAN mode
-  the current route policy is `2000::/3` and `fc00::/18`; otherwise it is
-  `::/0`.
-- DNS comes from `SettingsManager.getVpnDnsServers()`.
-- `configurePerAppProxy()` and `configurePlatformFeatures()` also apply
-  selected-app rules, own-package exclusion, metering and optional HTTP proxy.
-
-Lantern cannot blindly copy this setup because its interface addresses and
-engine route plan are requested dynamically by Radiance. Before the Android
-adapter calls `Builder.establish()`, it must compose the two sources
-deliberately:
-
-1. Keep the engine-requested interface addresses and MTU unless a documented,
-   tested compatibility rule requires a constrained value.
-2. Respect PARSCLOUD's IPv6 preference; do not install an IPv6 address or
-   route when IPv6 is disabled in app settings.
-3. When LAN bypass is enabled, preserve the current PARSCLOUD routed-IP
-   allowlist rather than accepting an engine-provided IPv4 default route that
-   would capture LAN/private destinations. When disabled, preserve the
-   engine's requested routes (with the same safe default-route fallback as
-   the reference adapter).
-4. Apply the corresponding PARSCLOUD IPv6 bypass routes only when IPv6 is
-   enabled.
-5. Keep Radiance's requested DNS servers, or its documented local fallback
-   `172.19.0.2` when none are supplied. Do not silently substitute the
-   standard V2Ray DNS list; the Lantern engine's DNS routing/hijack behavior
-   is different and must be device-tested.
-6. Reuse PARSCLOUD's per-app proxy and platform feature configuration so
-   the Lantern mode does not change which apps are included in the VPN.
-
-The current `LanternTunBuilderPlan` only translates the engine's API-level
-route fields; it does not yet apply this PARSCLOUD policy overlay and is not
-wired to `CoreVpnService`. That is intentional: policy composition must be
-implemented and unit-tested before the helper can establish a live TUN.
-
 ## Descriptor ownership and failure handling
 
 - The Android process owns the original `ParcelFileDescriptor`.
