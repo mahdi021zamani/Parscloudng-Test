@@ -6,7 +6,6 @@ on:
       - feature/lantern-integration-spike-2026-12-05
     paths:
       - ".github/workflows/lantern-sidecar-build.yml"
-      - "docs/LANTERN_*.md"
   workflow_dispatch:
 
 permissions:
