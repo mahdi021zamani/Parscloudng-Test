@@ -370,14 +370,15 @@ class CoreVpnService : VpnService(), ServiceControl {
     // standard VPN interface are both live and reconstructible from the persisted session.
     // Setup, queued-only, Lantern (not integrated yet), and teardown states are NOT_STICKY.
     private fun restartModeForCurrentState(): Int {
-        val owner = sessionGate.owner ?: return START_NOT_STICKY
-        val ownsRecoverableStandardVpn = owner.engineMode == VpnEngineMode.STANDARD_CORE &&
-            !isStoppingLock.get() &&
-            isRunning &&
-            !isInterfaceClosed.get() &&
-            ::mInterface.isInitialized &&
-            CoreServiceManager.isRunning()
-        return if (ownsRecoverableStandardVpn) START_STICKY else START_NOT_STICKY
+        val shouldRestartSticky = VpnServiceRestartPolicy.shouldReturnSticky(
+            ownerMode = sessionGate.owner?.engineMode,
+            serviceRunning = isRunning,
+            interfaceInitialized = ::mInterface.isInitialized,
+            interfaceClosed = isInterfaceClosed.get(),
+            coreRunning = CoreServiceManager.isRunning(),
+            stopping = isStoppingLock.get(),
+        )
+        return if (shouldRestartSticky) START_STICKY else START_NOT_STICKY
     }
 
     private fun isStartStillValid(request: VpnServiceSessionGate.Start): Boolean {
