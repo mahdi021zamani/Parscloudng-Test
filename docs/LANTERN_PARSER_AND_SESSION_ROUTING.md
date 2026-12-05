@@ -1,0 +1,91 @@
+# Lantern parser implementation and session-routing notes
+
+Date: 2026-12-05
+
+## Implemented isolated component
+
+`V2rayNG/app/src/main/java/com/v2ray/ang/service/lantern/LanternTunRequestParser.kt`
+contains a side-effect-free parser for the Radiance `TunOptions` JSON payload.
+It does not create a Builder, establish a TUN, start a process, or touch
+`CoreVpnService`.
+
+It maps the exact v3.4.5 field names:
+
+- `mtu`, `auto_route`
+- `inet4_address`, `inet6_address`
+- `dns_servers`
+- `routes4`, `routes6`
+- `excludes4`, `excludes6`
+- `route_ranges4`, `route_ranges6`
+
+Validation currently enforces:
+
+- non-empty JSON object and maximum 64 KiB payload;
+- MTU 576–9000 and correctly typed boolean/integer fields;
+- IPv4 interface address is present (the current PARSCLOUD private-address
+  and split-routing integration requires it);
+- strict IP-literal parsing without DNS resolution;
+- CIDR family and prefix-length checks;
+- at most 64 prefixes per field and 8 DNS addresses;
+- DNS entries must be literal IP addresses, not hostnames or URI schemes.
+
+Duplicate entries are de-duplicated while preserving their first occurrence.
+This is validation only: route overlap and PARSCLOUD policy reconciliation
+must still happen in the Builder adapter before establishing the interface.
+
+## Unit-test coverage
+
+`V2rayNG/app/src/test/java/com/v2ray/ang/service/lantern/LanternTunRequestParserTest.kt`
+covers valid dual-stack options, defaults, disabled auto-route, missing IPv4,
+invalid MTU, non-integer MTU, hostnames in DNS, wrong address family,
+invalid CIDR prefix, malformed/oversized payloads and excessive route count.
+
+A focused GitHub Actions workflow
+`.github/workflows/lantern-adapter-tests.yml` runs
+`./gradlew --no-daemon :app:testFdroidDebugUnitTest` on this isolated branch.
+Its first run is pending at the time this note was written; do not treat the
+tests as passed until the workflow reports success.
+
+## Critical service integration finding
+
+The existing `VpnServiceSessionGate.Start` currently carries only session
+identity, start identity, origin, recovery identity and sticky-recovery state.
+It does not carry a connection-engine discriminator. `CoreVpnService.startSession`
+currently establishes the standard PARSCLOUD TUN before calling
+`startService()`, and `startService()` unconditionally starts
+`CoreServiceManager.startCoreLoop(mInterface)`. The ordinary setup also
+starts HEV through `runTun2socks()`.
+
+Therefore an eventual Lantern selection must be carried as part of the
+session's durable identity/state, not as a transient UI-only flag. It must
+survive:
+
+- queued starts while an earlier session tears down;
+- pending-session promotion;
+- START_STICKY recovery;
+- Android Always-on/system starts;
+- subscription rejection and user stop;
+- service recreation and stale-session protection.
+
+Do not simply branch on a global preference at arbitrary points: a user
+changing the selected tab while an old session is tearing down could cause
+the old session to be restarted with a different engine. The mode must be
+captured when the session is created and checked against the session ID.
+
+## Safe next integration sequence
+
+1. Finish and review parser unit-test CI.
+2. Add a pure engine-mode/session-contract model and tests without changing
+   the existing service path.
+3. Add a Lantern-only TUN Builder adapter that consumes the validated
+   request and preserves PARSCLOUD app exclusions, metering, notification,
+   license and routing policy.
+4. Implement a bounded, cancellable LocalSocket handoff component with
+   explicit descriptor ownership and generation checks.
+5. Integrate the mutually exclusive Lantern lifecycle into CoreVpnService
+   only after the above components have tests.
+6. Verify V2Ray and WireGuard/Aether regression tests and device lifecycle
+   scenarios before building an installable test APK.
+
+No runtime connection mode or UI tab has been enabled by the parser work.
+No Production, Worker, D1, Build 137 or Build 139 changes are included.
