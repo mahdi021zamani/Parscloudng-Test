@@ -12,5 +12,9 @@ Initialize with `git submodule update --init --recursive`, then run the
 script from any working directory. It verifies the immutable upstream commit
 and every overlay Git blob before and after applying the files.
 
+The exact 12-file vendor overlay is now checked into
+`radiance-overrides/`; the verification workflow applies it to the pinned
+submodule and runs the changed Radiance package tests.
+
 The engine is not yet wired into Gradle, an APK, or CoreVpnService. The
 submodule and override layer are an isolated source-maintenance checkpoint.
