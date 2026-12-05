@@ -10,6 +10,10 @@ enum class VpnEngineMode(val wireValue: String) {
     STANDARD_CORE("standard-core"),
     LANTERN("lantern");
 
+    /** Lantern remains fail-closed until its dedicated service lifecycle is integrated. */
+    val hasRuntimeImplementation: Boolean
+        get() = this == STANDARD_CORE
+
     companion object {
         /**
          * Missing values are legacy sessions and therefore use the existing path.
