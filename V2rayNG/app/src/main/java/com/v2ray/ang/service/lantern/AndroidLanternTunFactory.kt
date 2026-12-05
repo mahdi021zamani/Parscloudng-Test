@@ -1,0 +1,109 @@
+package com.v2ray.ang.service.lantern
+
+import android.net.IpPrefix
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import java.net.InetAddress
+
+/**
+ * Converts validated Radiance TUN options into an Android Builder plan.
+ *
+ * This adapter is intentionally independent from CoreVpnService. The caller
+ * must supply PARSCLOUD's per-app/LAN/bypass policy before this factory is
+ * wired into the live service.
+ */
+internal data class LanternTunBuilderPlan(
+    val addresses: List<LanternTunRequestParser.Prefix>,
+    val dnsServers: List<String>,
+    val routes: List<LanternTunRequestParser.Prefix>,
+    val excludedRoutes: List<LanternTunRequestParser.Prefix>,
+) {
+    companion object {
+        fun from(request: LanternTunRequestParser.Request, sdkInt: Int): LanternTunBuilderPlan {
+            val addresses = request.inet4 + request.inet6
+            if (!request.autoRoute) {
+                return LanternTunBuilderPlan(addresses, emptyList(), emptyList(), emptyList())
+            }
+
+            val routes = mutableListOf<LanternTunRequestParser.Prefix>()
+            val excluded = mutableListOf<LanternTunRequestParser.Prefix>()
+            if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+                routes += request.routes4.ifEmpty {
+                    if (request.inet4.isNotEmpty()) listOf(LanternTunRequestParser.Prefix("0.0.0.0", 0)) else emptyList()
+                }
+                routes += request.routes6.ifEmpty {
+                    if (request.inet6.isNotEmpty()) listOf(LanternTunRequestParser.Prefix("::", 0)) else emptyList()
+                }
+                excluded += request.excludes4
+                excluded += request.excludes6
+            } else {
+                // Older Android releases cannot express excluded routes.
+                // Radiance provides route_ranges specifically for this path.
+                routes += request.routeRanges4.ifEmpty {
+                    request.routes4.ifEmpty {
+                        if (request.inet4.isNotEmpty()) listOf(LanternTunRequestParser.Prefix("0.0.0.0", 0)) else emptyList()
+                    }
+                }
+                routes += request.routeRanges6.ifEmpty {
+                    request.routes6.ifEmpty {
+                        if (request.inet6.isNotEmpty()) listOf(LanternTunRequestParser.Prefix("::", 0)) else emptyList()
+                    }
+                }
+            }
+
+            return LanternTunBuilderPlan(
+                addresses = addresses,
+                dnsServers = request.dnsServers,
+                routes = routes.distinct(),
+                excludedRoutes = excluded.distinct(),
+            )
+        }
+    }
+}
+
+/** Android-owned TUN descriptor returned to the handoff handler. */
+internal class AndroidLanternTunHandle(
+    private val descriptor: ParcelFileDescriptor,
+) : LanternTunHandle {
+    override val fileDescriptor
+        get() = descriptor.fileDescriptor
+
+    override val diagnosticFd: Int
+        get() = descriptor.fd
+
+    override fun close() = descriptor.close()
+}
+
+/**
+ * Establishes the TUN only after the engine sends a validated OPEN request.
+ * configurePolicy is the explicit seam for PARSCLOUD's VPN policy; it must
+ * not alter the engine-provided interface addresses or silently widen routes.
+ */
+internal class AndroidLanternTunFactory(
+    private val service: VpnService,
+    private val configurePolicy: (VpnService.Builder, LanternTunRequestParser.Request) -> Unit = { _, _ -> },
+    private val sessionName: String = "PARSCLOUD — Lantern",
+) : LanternTunFactory {
+
+    override fun establish(request: LanternTunRequestParser.Request): LanternTunHandle {
+        val plan = LanternTunBuilderPlan.from(request, Build.VERSION.SDK_INT)
+        val builder = service.Builder()
+            .setSession(sessionName)
+            .setMtu(request.mtu)
+
+        plan.addresses.forEach { builder.addAddress(it.address, it.prefixLength) }
+        plan.dnsServers.forEach { builder.addDnsServer(InetAddress.getByName(it)) }
+        plan.routes.forEach { builder.addRoute(it.address, it.prefixLength) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            plan.excludedRoutes.forEach {
+                builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefixLength))
+            }
+        }
+
+        configurePolicy(builder, request)
+        val established = builder.establish()
+            ?: throw IllegalStateException("Android could not establish the Lantern VPN interface")
+        return AndroidLanternTunHandle(established)
+    }
+}
