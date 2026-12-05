@@ -99,8 +99,8 @@ class LanternTunRequestParserTest {
     @Test
     fun rejectsMalformedJsonAndOversizedPayload() {
         assertInvalid("""{"inet4_address":["10.0.0.2/24"]""")
-        val oversized = """{"inet4_address":["10.0.0.2/24"],"padding":"""" +
-            "x".repeat(LanternTunRequestParser.MAX_PAYLOAD_CHARS) + """"}"""
+        val oversized = "{\"inet4_address\":[\"10.0.0.2/24\"],\"padding\":\"" +
+            "x".repeat(LanternTunRequestParser.MAX_PAYLOAD_CHARS) + "\"}"
         assertInvalid(oversized)
     }
 
