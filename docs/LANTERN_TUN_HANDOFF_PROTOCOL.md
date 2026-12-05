@@ -13,8 +13,11 @@ The PARSCLOUD implementation must be independently authored and tested.
   calls `VpnService.Builder.establish()`.
 - Radiance owns the Lantern data plane and requests a TUN only when its
   `OpenTun` callback runs during connection.
-- PARSCLOUD must start the sidecar and its local handoff listener before
-  issuing the engine connect request.
+- The sidecar creates and owns the filesystem Unix listener at
+  `<filesDir>/lantern-radiance/data/tun-handoff.sock`; Android is the client.
+  Start the sidecar, wait for that listener, connect one persistent Android
+  LocalSocket, and keep it open before issuing the engine connect request.
+  Do not create a competing Android LocalServerSocket.
 - Do not pre-establish a generic PARSCLOUD TUN for Lantern.
 - The Android adapter parses the engine's serialized TUN options, validates
   them, builds the Android TUN from those options plus PARSCLOUD policy, then
@@ -26,7 +29,10 @@ The PARSCLOUD implementation must be independently authored and tested.
 
 ## Observed wire contract
 
-The reference implementation uses a private Unix-domain stream socket:
+The reference implementation uses a private Unix-domain stream socket. The
+sidecar creates the listener (mode 0600) at
+`<dataDir>/tun-handoff.sock`; Android connects once and retains that stream
+for the sidecar lifetime.
 
 1. Sidecar sends one line: `OPEN <json-payload>\n`.
 2. Android parses the JSON payload as engine TUN options.
@@ -39,7 +45,8 @@ The reference implementation uses a private Unix-domain stream socket:
    the descriptor.
 6. Requests are sequential on the connection. Tunnel restarts can issue a
    fresh OPEN request; the app must replace/close the old TUN only at the
-   correct point in the serialized lifecycle.
+   correct point in the serialized lifecycle. The Android process is not the
+   listener; its role is a persistent LocalSocket client.
 
 The text fd number is diagnostic/protocol text only; the actual cross-process
 descriptor transfer is the SCM_RIGHTS ancillary message. Never treat the
