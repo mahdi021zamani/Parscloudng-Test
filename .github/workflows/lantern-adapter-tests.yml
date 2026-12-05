@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: lantern-adapter-tests-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   parser-unit-tests:
@@ -30,8 +30,7 @@ jobs:
     timeout-minutes: 90
     env:
       NDK_VERSION: "30.0.16248370"
-      GO_VERSION: "1.26"
-    steps:
+        steps:
       - name: Checkout with pinned native submodules
         uses: actions/checkout@v7
         with:
