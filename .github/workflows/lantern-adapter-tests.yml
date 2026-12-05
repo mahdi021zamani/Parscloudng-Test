@@ -121,11 +121,15 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Run required Play Store unit tests and Kotlin compilation
+      - name: Run focused Lantern parser regression test
         working-directory: V2rayNG
         run: |
           chmod 755 gradlew
-          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin
+          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest --tests "com.v2ray.ang.service.lantern.LanternTunRequestParserTest"
+
+      - name: Run full Play Store unit tests and Kotlin compilation
+        working-directory: V2rayNG
+        run: ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin
 
       - name: Upload unit test reports
         if: always()
