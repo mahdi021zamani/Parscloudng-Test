@@ -59,7 +59,8 @@ internal class AndroidLanternHandoffServer private constructor(
 
             return AndroidLanternHandoffServer(
                 socketFile = socketFile,
-                server = LocalServerSocket(socketFile),
+                // Android exposes LocalServerSocket(String), not File.
+                server = LocalServerSocket(socketFile.absolutePath),
             )
         }
 
