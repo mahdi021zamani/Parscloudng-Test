@@ -82,7 +82,7 @@ internal class AndroidLanternTunHandle(
  */
 internal class AndroidLanternTunFactory(
     private val service: VpnService,
-    private val configurePolicy: (VpnService.Builder, LanternTunRequestParser.Request) -> Unit = { _, _ -> },
+    private val configurePolicy: (VpnService.Builder, LanternTunRequestParser.Request) -> Unit,
     private val sessionName: String = "PARSCLOUD — Lantern",
 ) : LanternTunFactory {
 
