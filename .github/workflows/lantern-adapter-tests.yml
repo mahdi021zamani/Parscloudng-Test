@@ -1,0 +1,57 @@
+name: Lantern adapter unit tests
+
+on:
+  push:
+    branches:
+      - feature/lantern-integration-spike-2026-12-05
+    paths:
+      - "V2rayNG/app/src/main/java/com/v2ray/ang/service/lantern/**"
+      - "V2rayNG/app/src/test/java/com/v2ray/ang/service/lantern/**"
+      - "V2rayNG/app/build.gradle.kts"
+      - "V2rayNG/gradle/**"
+      - "V2rayNG/gradlew"
+      - "V2rayNG/build.gradle.kts"
+      - "V2rayNG/settings.gradle.kts"
+      - ".github/workflows/lantern-adapter-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lantern-adapter-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  parser-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout isolated PARSCLOUD branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
+
+      - name: Run focused Lantern parser unit tests
+        working-directory: V2rayNG
+        run: ./gradlew --no-daemon :app:testFdroidDebugUnitTest
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PARSCLOUD-Lantern-adapter-unit-test-reports
+          path: V2rayNG/app/build/reports/tests/testFdroidDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
