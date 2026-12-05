@@ -9,7 +9,7 @@ package com.v2ray.ang.service.lantern
  */
 internal object LanternIpcProtocol {
     private const val OPEN_PREFIX = "OPEN "
-    const val MAX_LINE_CHARS = LanternTunRequestParser.MAX_PAYLOAD_CHARS + OPEN_PREFIX.length
+    const val MAX_LINE_CHARS = LanternTunRequestParser.MAX_PAYLOAD_CHARS + OPEN_PREFIX.length + 1
     private const val OK_PREFIX = "OK "
     private const val ERROR_PREFIX = "ERR "
     private val errorToken = Regex("[A-Z0-9_]{1,96}")
