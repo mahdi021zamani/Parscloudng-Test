@@ -68,36 +68,8 @@ jobs:
           bash compile-hevtun.sh
           cp -r libs V2rayNG/app/
 
-      - name: Install Rust Android targets
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: stable
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-
-      - name: Install pinned Go toolchain
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.10"
-          cache: false
-
-      - name: Build Aether, Psiphon and Tor transport native components
+      - name: Verify HEV and AndroidLibXrayLite source pins
         run: |
-          bash compile-aether.sh
-          bash compile-psiphon.sh
-          bash compile-pt.sh
-
-      - name: Stage native core libraries
-        run: |
-          cp -r libs-aether/. V2rayNG/app/libs/
-          cp -r libs-psiphon/. V2rayNG/app/libs/
-          cp -r libs-pt/. V2rayNG/app/libs/
-
-      - name: Fetch verified Psiphon server list
-        run: bash fetch-psiphon-servers.sh
-
-      - name: Verify native source pins
-        run: |
-          test "$(git -C aether rev-parse HEAD)" = "d58f9d568083129ce2c767c85054021eb3ee6a38"
           test "$(git -C hev-socks5-tunnel rev-parse HEAD)" = "75dbc1e9ace6c70d3d1b94df7c283efe1de7effc"
           cd AndroidLibXrayLite
           git fetch --tags origin
