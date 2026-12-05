@@ -366,14 +366,19 @@ class CoreVpnService : VpnService(), ServiceControl {
         return restartModeForCurrentState()
     }
 
-    // START_STICKY is a service-level policy: an ignored duplicate Intent must not
-    // downgrade a still-running owner or an in-flight teardown to NOT_STICKY.
-    private fun restartModeForCurrentState(): Int =
-        if (sessionGate.owner != null || sessionGate.pending != null || isStoppingLock.get()) {
-            START_STICKY
-        } else {
-            START_NOT_STICKY
-        }
+    // A sticky restart is safe only when the daemon core and this service's
+    // standard VPN interface are both live and reconstructible from the persisted session.
+    // Setup, queued-only, Lantern (not integrated yet), and teardown states are NOT_STICKY.
+    private fun restartModeForCurrentState(): Int {
+        val owner = sessionGate.owner ?: return START_NOT_STICKY
+        val ownsRecoverableStandardVpn = owner.engineMode == VpnEngineMode.STANDARD_CORE &&
+            !isStoppingLock.get() &&
+            isRunning &&
+            !isInterfaceClosed.get() &&
+            ::mInterface.isInitialized &&
+            CoreServiceManager.isRunning()
+        return if (ownsRecoverableStandardVpn) START_STICKY else START_NOT_STICKY
+    }
 
     private fun isStartStillValid(request: VpnServiceSessionGate.Start): Boolean {
         if (MmkvManager.isServiceSessionRetired(request.sessionId)) return false
