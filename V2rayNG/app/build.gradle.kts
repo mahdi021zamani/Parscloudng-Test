@@ -66,7 +66,7 @@ android {
     productFlavors {
         create("fdroid") {
             dimension = "distribution"
-            applicationIdSuffix = ".fdroid.devicecheck"
+            applicationIdSuffix = ".fdroid.devicecheck2"
             buildConfigField("String", "DISTRIBUTION", "\"F-Droid\"")
         }
         create("playstore") {
