@@ -1,3 +1,4 @@
+# The focused suite validates parser, route planning, engine-mode and service-session invariants.
 name: Lantern adapter unit tests
 
 on:
