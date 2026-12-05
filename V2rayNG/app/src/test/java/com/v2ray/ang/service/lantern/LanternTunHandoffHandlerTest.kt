@@ -1,15 +1,14 @@
 package com.v2ray.ang.service.lantern
 
 import java.io.FileDescriptor
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class LanternTunHandoffHandlerTest {
-    private val validOpen = """OPEN {"inet4_address":["10.0.0.1/32"]}\n"""
+    private val validOpen = """OPEN {"inet4_address":["10.0.0.1/32"]}""" + "\n"
 
     @Test
     fun validOpenEstablishesTunAndAttachesDescriptorToOkReply() {
@@ -19,8 +18,8 @@ class LanternTunHandoffHandlerTest {
 
         val result = handler.handleOne(connection) { true }
 
-        val transferred = assertIs<LanternTunHandoffHandler.Result.Transferred>(result)
-        assertSame(tun, transferred.tun)
+        assertTrue(result is LanternTunHandoffHandler.Result.Transferred)
+        assertSame(tun, (result as LanternTunHandoffHandler.Result.Transferred).tun)
         assertEquals("OK 41\n", connection.fdReply)
         assertSame(tun.fileDescriptor, connection.sentDescriptor)
         assertTrue(connection.textReplies.isEmpty())
@@ -38,7 +37,7 @@ class LanternTunHandoffHandlerTest {
 
         val result = handler.handleOne(connection) { true }
 
-        assertEquals("INVALID_TUN_OPTIONS", assertIs<LanternTunHandoffHandler.Result.Rejected>(result).code)
+        assertEquals("INVALID_TUN_OPTIONS", (result as LanternTunHandoffHandler.Result.Rejected).code)
         assertFalse(factoryCalled)
         assertEquals("ERR INVALID_TUN_OPTIONS\n", connection.textReplies.single())
     }
@@ -52,7 +51,7 @@ class LanternTunHandoffHandlerTest {
 
         val result = handler.handleOne(connection) { true }
 
-        assertEquals("TUN_ESTABLISH_FAILED", assertIs<LanternTunHandoffHandler.Result.Rejected>(result).code)
+        assertEquals("TUN_ESTABLISH_FAILED", (result as LanternTunHandoffHandler.Result.Rejected).code)
         assertEquals("ERR TUN_ESTABLISH_FAILED\n", connection.textReplies.single())
         assertEquals(null, connection.sentDescriptor)
     }
@@ -67,7 +66,7 @@ class LanternTunHandoffHandlerTest {
 
         val result = handler.handleOne(connection) { true }
 
-        assertEquals("FD_TRANSFER_FAILED", assertIs<LanternTunHandoffHandler.Result.Rejected>(result).code)
+        assertEquals("FD_TRANSFER_FAILED", (result as LanternTunHandoffHandler.Result.Rejected).code)
         assertTrue(tun.closed)
     }
 
@@ -82,7 +81,7 @@ class LanternTunHandoffHandlerTest {
 
         val result = handler.handleOne(connection) { false }
 
-        assertEquals("STALE_SESSION", assertIs<LanternTunHandoffHandler.Result.Rejected>(result).code)
+        assertEquals("STALE_SESSION", (result as LanternTunHandoffHandler.Result.Rejected).code)
         assertFalse(connection.readCalled)
         assertFalse(factoryCalled)
         assertEquals("ERR STALE_SESSION\n", connection.textReplies.single())
