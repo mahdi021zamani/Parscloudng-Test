@@ -19,6 +19,7 @@ import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.service.CoreProxyOnlyService
 import com.v2ray.ang.service.CoreRootService
 import com.v2ray.ang.service.CoreVpnService
+import com.v2ray.ang.service.lantern.VpnEngineMode
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 
@@ -149,9 +150,14 @@ object LauncherManager {
             Intent(context.applicationContext, CoreProxyOnlyService::class.java)
         }
 
-        val sessionId = MmkvManager.beginServiceSession()
+        val standardEngineMode = VpnEngineMode.STANDARD_CORE
+        val sessionId = MmkvManager.beginServiceSession(
+            engineMode = standardEngineMode.wireValue,
+            updatePreferredMode = true,
+        )
         intent.putExtra(ServiceSessionContract.EXTRA_INTERNAL_START, true)
         intent.putExtra(ServiceSessionContract.EXTRA_SESSION_ID, sessionId)
+        intent.putExtra(ServiceSessionContract.EXTRA_ENGINE_MODE, standardEngineMode.wireValue)
 
         try {
             ContextCompat.startForegroundService(context, intent)
