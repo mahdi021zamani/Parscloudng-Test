@@ -300,10 +300,11 @@ class CoreVpnService : VpnService(), ServiceControl {
                 }
             }
         } catch (error: IllegalArgumentException) {
-            val invalidSessionId = intent?.getLongExtra(
-                ServiceSessionContract.EXTRA_SESSION_ID,
-                MmkvManager.getActiveServiceSession(),
-            ) ?: MmkvManager.getActiveServiceSession()
+            val invalidSessionId = when {
+                internalStart -> intent?.getLongExtra(ServiceSessionContract.EXTRA_SESSION_ID, 0L) ?: 0L
+                intent == null -> MmkvManager.getActiveServiceSession()
+                else -> 0L
+            }
             LogUtil.e(AppConfig.TAG, "StartCore-VPN: rejecting invalid engine-mode contract", error)
             if (invalidSessionId > 0L) MmkvManager.retireServiceSession(invalidSessionId)
             if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) {
