@@ -61,8 +61,11 @@ A pure `VpnEngineMode` model now defines `STANDARD_CORE` and `LANTERN`.
 Missing/empty mode values preserve the legacy standard path; unknown explicit
 values are rejected. `VpnServiceSessionGate.Start` carries this mode with a
 default of `STANDARD_CORE`, so its existing `copy(recoversSession = ...)`
-queue/promotion operations retain the captured mode. Regression tests cover
-Lantern mode through pending user promotion and system recovery.
+queue/promotion operations retain the captured mode. A pure `VpnEngineModeResolver` also defines how internal starts reconcile
+intent and stored-session values, how START_STICKY recovery reads the stored
+mode, and how Android Always-on reads the durable preference. Conflicting
+intent and session values are rejected. Regression tests cover missing legacy
+values, Lantern resolution, mismatches, queue promotion and system recovery.
 
 This is deliberately not wired to intent extras or persistent session storage
 yet. All current entry points still create the default standard mode, so no
