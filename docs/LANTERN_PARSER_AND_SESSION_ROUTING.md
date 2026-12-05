@@ -41,10 +41,19 @@ invalid MTU, non-integer MTU, hostnames in DNS, wrong address family,
 invalid CIDR prefix, malformed/oversized payloads and excessive route count.
 
 A focused GitHub Actions workflow
-`.github/workflows/lantern-adapter-tests.yml` runs
-`./gradlew --no-daemon :app:testFdroidDebugUnitTest` on this isolated branch.
-Its first run is pending at the time this note was written; do not treat the
-tests as passed until the workflow reports success.
+`.github/workflows/lantern-adapter-tests.yml` initializes the exact native
+submodules, reproduces the pinned HEV/Aether/Psiphon/transport and libv2ray
+inputs from the repository build workflow, then runs
+`:app:testPlaystoreDebugUnitTest` and
+`:app:compilePlaystoreDebugKotlin`.
+
+The first attempt used a clean Gradle checkout without generated native inputs
+and failed before compiling the new parser: existing `CoreNativeManager` and
+`CoreServiceManager` imports could not resolve the Go-generated
+`libv2ray.aar` classes. This was a CI setup failure, not a parser test
+failure. The workflow has now been corrected to reproduce the repository's
+pinned native build/download steps. The corrected run must pass before the
+parser is considered verified.
 
 ## Critical service integration finding
 
