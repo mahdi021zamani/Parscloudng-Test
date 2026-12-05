@@ -17,6 +17,12 @@ class VpnEngineModeTest {
     }
 
     @Test
+    fun onlyStandardModeUsesTheExistingRuntimeUntilLanternIsIntegrated() {
+        assertEquals(true, VpnEngineMode.STANDARD_CORE.hasRuntimeImplementation)
+        assertEquals(false, VpnEngineMode.LANTERN.hasRuntimeImplementation)
+    }
+
+    @Test
     fun unknownExplicitModeFailsClosed() {
         try {
             VpnEngineMode.parse("unknown-engine")
