@@ -11,7 +11,7 @@ import java.io.FileDescriptor
  * descriptor to the same Unix-socket message as [line] using SCM_RIGHTS;
  * writing the numeric descriptor alone is never a handoff.
  */
-internal interface LanternHandoffConnection {
+internal interface LanternHandoffConnection : Closeable {
     fun readLine(maxChars: Int, timeoutMillis: Int): String
     fun sendText(line: String)
     fun sendFileDescriptor(line: String, descriptor: FileDescriptor)
