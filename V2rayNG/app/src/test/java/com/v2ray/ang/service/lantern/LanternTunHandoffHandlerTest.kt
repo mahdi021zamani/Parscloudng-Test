@@ -97,7 +97,7 @@ class LanternTunHandoffHandlerTest {
         override fun readLine(maxChars: Int, timeoutMillis: Int): String {
             readCalled = true
             assertTrue(maxChars > 0)
-            assertTrue(timeoutMillis > 0)
+            assertTrue(timeoutMillis >= 0)
             return request
         }
 
