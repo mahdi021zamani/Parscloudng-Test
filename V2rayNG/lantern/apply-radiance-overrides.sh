@@ -39,6 +39,8 @@ f94e4d71ca8911a85dba352ee717e3392478d892 vpn/hostaccess.go
 279bc0bae91272fbfbe3816049428a63c589fe14 backend/probe_staging.go
 d15c5077a451c88894ed94d13268aa30fdba9301 vpn/pool_pin_test.go
 MANIFEST
+# Both manifests intentionally carry identical blob IDs: the overlay is copied
+# byte-for-byte, then verified again inside the pinned upstream worktree.
 cp -a "$OVERRIDES/." "$RADIANCE/"
 while IFS=' ' read -r expected file; do
   [[ -z "$expected" ]] && continue
