@@ -168,22 +168,45 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Generate temporary keystore
+      - name: Restore persistent signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          KEYSTORE_PASS=$(openssl rand -hex 24)
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/android_keystore.jks" \
-            -storepass "$KEYSTORE_PASS" \
-            -keypass "$KEYSTORE_PASS" \
-            -alias parscloud-test \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Parscloud Test"
-          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          # The uploaded source keystore is PKCS12 (.p12). Convert it explicitly
+          # to JKS so Android Gradle signing receives an unambiguous JKS file.
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/parscloud-source.p12"
+          test -s "$RUNNER_TEMP/parscloud-source.p12"
+          keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/parscloud-source.p12" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          keytool -importkeystore -noprompt \
+            -srckeystore "$RUNNER_TEMP/parscloud-source.p12" \
+            -srcstoretype PKCS12 \
+            -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -srcalias "$ANDROID_KEY_ALIAS" \
+            -srckeypass "$ANDROID_KEY_PASSWORD" \
+            -destkeystore "$RUNNER_TEMP/parscloud-signing.jks" \
+            -deststoretype JKS \
+            -deststorepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -destalias "$ANDROID_KEY_ALIAS" \
+            -destkeypass "$ANDROID_KEY_PASSWORD"
+          keytool -list -storetype JKS -keystore "$RUNNER_TEMP/parscloud-signing.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          rm -f "$RUNNER_TEMP/parscloud-source.p12"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/parscloud-signing.jks" >> "$GITHUB_ENV"
 
       - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd V2rayNG
           echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -195,10 +218,10 @@ jobs:
           ./gradlew testFdroidDebugUnitTest testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin licenseFdroidReleaseReport assembleFdroidRelease \
             -PpattngVersion="${{ inputs.release_tag || 'V26.11.24-device-limits-test' }}" \
             "${GRADLE_ARGS[@]}" \
-            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/android_keystore.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="parscloud-test" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            -Pandroid.injected.signing.store.file="$ANDROID_KEYSTORE_FILE" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
 
       - name: Upload arm64-v8a APK
         if: success()
