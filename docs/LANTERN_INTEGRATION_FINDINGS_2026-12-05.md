@@ -73,3 +73,19 @@ The current PARSCLOUD `CoreVpnService` uses a non-null `lateinit mInterface`, al
 - No PARSCLOUD runtime code, Gradle build, native binary, Worker, D1, Build 137, Production Worker, or existing test APK has been changed by this note.
 - Do not merge this PR or start a production deployment as part of the Lantern experiment.
 - License notices and distribution obligations must be reviewed before publishing. Repository-level licenses do not by themselves determine the license of every vendored dependency; inspect each component and the exact local modifications.
+
+
+## Additional source-integrity checks
+
+A comparison of the vendored `vpn/boxoptions_default.go` against upstream Radiance commit `0c920c73b969` confirms a material Android-specific patch:
+
+- Upstream checks the Android kernel version and uses the system TUN stack on kernels at or above 5.10, falling back to gvisor on older/unknown kernels.
+- MSN-GUARD's vendored copy forces `tunOpts.Stack = "gvisor"` on Android and enables `EndpointIndependentNat`, because its split-process TUN-FD handoff reportedly loses app TCP when the system stack is selected.
+- This is not a cosmetic change. Do not replace the vendored source with the Go proxy module without carrying and testing this patch.
+
+There is also a stale-notice mismatch:
+- `THIRD_PARTY_NOTICES.md` still reports Radiance revision `0f837799e530773ac50e175d9924314e6964d764`, Go module `v0.0.0-20261114050550-0f837799e530`, and the old `novpn` SOCKS bridge.
+- The active `core/lanternbridge/go.mod` pins `v0.0.0-20261121161923-0c920c73b969` and replaces that module with `./third_party/radiance`.
+- The active build script uses the real TUN inbound, not the old `novpn` build tag.
+
+Before any binary is distributed, regenerate/reconcile third-party notices from the exact vendored tree and its transitive module graph. Treat the notices file as stale documentation, not as the authoritative source pin.
