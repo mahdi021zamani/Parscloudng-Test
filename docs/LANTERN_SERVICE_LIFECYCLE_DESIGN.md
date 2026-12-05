@@ -52,6 +52,7 @@ Before a device APK is considered:
 ## Next implementation slices
 
 1. Pin/import only the Radiance engine and its required bridge source with license/notice inventory. Keep upstream source separate from PARSCLOUD-owned adapter code.
+2. Connect Android as the persistent client to the sidecar-owned handoff socket; do not introduce a competing Android listener.
 2. Build the sidecar as part of the Android build for the supported ABI and verify the produced APK contains the expected executable. Keep this build-only change isolated.
 3. Implement and test the IPC/TUN adapter independently of `CoreVpnService`.
 4. Add the engine discriminator and session-scoped resource holder, with unit tests for ownership/teardown ordering.
