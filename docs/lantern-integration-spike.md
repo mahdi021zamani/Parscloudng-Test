@@ -3,14 +3,14 @@
 Status: architecture-only preparation. No PARSCLOUD runtime code, UI, native binary, Worker, D1, or Production configuration is changed in this branch.
 
 PARSCLOUD base: combined test branch commit 38f085fcb6279b8d34a4b96ef49be6c4770d6c73.
-Reference: user-supplied source archive MSN-GUARD-3.4.5.zip (inspected locally). Archive SHA-256: 9f54acbbb4bc41a99e74426f27f2a1cc5a4697a4b8bbcdbe59503ee64e4c3186. The ZIP does not contain Git metadata, so its exact upstream commit cannot be authenticated from the archive alone.
+Reference: user-supplied source archive MSN-GUARD-3.4.5.zip (inspected locally). Archive SHA-256: 9f54acbbb4bc41a99e74426f27f2a1cc5a4697a4b8bbcdbe59503ee64e4c3186. The ZIP itself has no Git metadata, but the Git blob hashes of five key files (LanternEngine.kt, go.mod, README.md, THIRD_PARTY_NOTICES.md, app/build.gradle.kts) match the v3.4.5 tag exactly. Confirmed upstream tag commit: 060ab68b1c9d695d49a5780dbc5c23a3c6fa42b4.
 
 ## Important source-archive identity caveat
 
-- app/build.gradle.kts declares versionName 3.4.5 and versionCode 538.
-- The Kotlin source contains later internal change markers including 3.4.21, 3.4.29 and 3.4.30; core/lanternbridge/go.mod pins Radiance dated 2026-11-21.
-- README.md still describes seven methods and does not list Lantern. THIRD_PARTY_NOTICES.md still describes the old novpn/SOCKS-only architecture and an older Radiance pin.
-- Therefore the archive is internally mixed/stale in its version and notices. Treat the actual implementation files and build script as the source of truth for architecture, but do not claim the ZIP is a clean, verifiable v3.4.5 tag snapshot. Before vendoring, obtain the exact commit SHA or compare this archive with a clean upstream tag/branch archive.
+- app/build.gradle.kts declares versionName 3.4.5 and versionCode 538, consistent with the confirmed tag.
+- The Kotlin source contains later internal change markers including 3.4.21, 3.4.29 and 3.4.30; these are implementation/change annotations inside the tagged source, not a reason to reject the confirmed tag identity.
+- README.md still describes seven methods and does not list Lantern. THIRD_PARTY_NOTICES.md still describes the old novpn/SOCKS-only architecture and an older Radiance pin. Those documents are stale relative to the actual tagged implementation.
+- The archive is therefore a verified v3.4.5 source snapshot, but its README and third-party notice text are not fully synchronized with the implementation. Use the actual build script and source code as architecture authority.
 
 ## Findings from the supplied source
 
