@@ -182,9 +182,24 @@ jobs:
               exit 1
             fi
           done
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/parscloud-signing.jks"
-          test -s "$RUNNER_TEMP/parscloud-signing.jks"
-          keytool -list -keystore "$RUNNER_TEMP/parscloud-signing.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          # The uploaded source keystore is PKCS12 (.p12). Convert it explicitly
+          # to JKS so Android Gradle signing receives an unambiguous JKS file.
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/parscloud-source.p12"
+          test -s "$RUNNER_TEMP/parscloud-source.p12"
+          keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/parscloud-source.p12" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          keytool -importkeystore -noprompt \
+            -srckeystore "$RUNNER_TEMP/parscloud-source.p12" \
+            -srcstoretype PKCS12 \
+            -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -srcalias "$ANDROID_KEY_ALIAS" \
+            -srckeypass "$ANDROID_KEY_PASSWORD" \
+            -destkeystore "$RUNNER_TEMP/parscloud-signing.jks" \
+            -deststoretype JKS \
+            -deststorepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -destalias "$ANDROID_KEY_ALIAS" \
+            -destkeypass "$ANDROID_KEY_PASSWORD"
+          keytool -list -storetype JKS -keystore "$RUNNER_TEMP/parscloud-signing.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          rm -f "$RUNNER_TEMP/parscloud-source.p12"
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/parscloud-signing.jks" >> "$GITHUB_ENV"
 
       - name: Build APK
