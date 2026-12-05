@@ -42,8 +42,8 @@ invalid CIDR prefix, malformed/oversized payloads and excessive route count.
 
 A focused GitHub Actions workflow
 `.github/workflows/lantern-adapter-tests.yml` initializes the exact native
-submodules, reproduces the pinned HEV/Aether/Psiphon/transport and libv2ray
-inputs from the repository build workflow, then runs
+submodules, reproduces the pinned HEV and libv2ray AAR prerequisites from the
+repository build workflow, then runs
 `:app:testPlaystoreDebugUnitTest` and
 `:app:compilePlaystoreDebugKotlin`.
 
