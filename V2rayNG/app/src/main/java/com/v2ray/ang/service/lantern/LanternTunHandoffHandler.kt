@@ -46,7 +46,7 @@ internal class LanternTunHandoffHandler(
     }
 
     init {
-        require(readTimeoutMillis > 0) { "read timeout must be positive" }
+        require(readTimeoutMillis >= 0) { "read timeout must be zero (infinite) or positive" }
     }
 
     fun handleOne(
@@ -111,7 +111,7 @@ internal class LanternTunHandoffHandler(
     }
 
     private companion object {
-        const val DEFAULT_READ_TIMEOUT_MILLIS = 10_000
+        const val DEFAULT_READ_TIMEOUT_MILLIS = 0
         const val ERROR_STALE_SESSION = "STALE_SESSION"
         const val ERROR_SOCKET_READ = "SOCKET_READ_FAILED"
         const val ERROR_INVALID_TUN_OPTIONS = "INVALID_TUN_OPTIONS"
