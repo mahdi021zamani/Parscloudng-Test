@@ -44,7 +44,7 @@ Reference: user-supplied source archive MSN-GUARD-3.4.5.zip (inspected locally).
 
 ## Dependency and license checks
 
-- PARSCLOUD repository root contains AGPL-3.0.
+- PARSCLOUD repository root contains GPL-3.0.
 - The supplied MSN-GUARD root LICENSE is AGPL-3.0; its vendored Radiance LICENSE is GPL-3.0. The archive's THIRD_PARTY_NOTICES.md states that combined-work compatibility, corresponding-source availability and notices need review. Separate process execution alone does not remove copyleft obligations.
 - The archive's go.mod pins upstream Radiance v0.0.0-20261121161923-0c920c73b969 but replaces it with ./third_party/radiance. The notice file instead lists older revision 0f837799e530773ac50e175d9924314e6964d764. The source comments say the vendored fork is based on 0c920 and has an Android-specific gVisor change. Pin and diff the exact vendored tree before adoption.
 - go.mod also replaces several dependencies with Lantern-maintained forks and a specific sagernet/gvisor revision. These replacements are part of the working build graph; copying only the Radiance folder is insufficient.
