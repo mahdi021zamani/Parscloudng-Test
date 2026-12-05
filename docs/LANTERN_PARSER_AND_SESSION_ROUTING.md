@@ -59,11 +59,18 @@ parser is considered verified.
 
 The existing `VpnServiceSessionGate.Start` currently carries only session
 identity, start identity, origin, recovery identity and sticky-recovery state.
-It does not carry a connection-engine discriminator. `CoreVpnService.startSession`
-currently establishes the standard PARSCLOUD TUN before calling
-`startService()`, and `startService()` unconditionally starts
-`CoreServiceManager.startCoreLoop(mInterface)`. The ordinary setup also
-starts HEV through `runTun2socks()`.
+It does not carry a connection-engine discriminator. `MmkvManager.beginServiceSession()`
+persists the numeric session identity but no engine metadata. The
+`LauncherManager.startContextService()` path also requires a selected and
+decodable V2Ray profile before it creates the VPN-service intent, and it
+chooses VPN vs proxy/root from global settings. A Lantern entry point therefore
+needs a dedicated VPN-only start path; it must not overwrite the selected
+V2Ray profile or route Lantern through proxy/root modes.
+
+`CoreVpnService.startSession` currently establishes the standard PARSCLOUD
+TUN before calling `startService()`, and `startService()` unconditionally
+starts `CoreServiceManager.startCoreLoop(mInterface)`. The ordinary setup
+also starts HEV through `runTun2socks()`.
 
 Therefore an eventual Lantern selection must be carried as part of the
 session's durable identity/state, not as a transient UI-only flag. It must
