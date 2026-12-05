@@ -1,5 +1,7 @@
 package com.v2ray.ang.service
 
+import com.v2ray.ang.service.lantern.VpnEngineMode
+
 /**
  * Small, deterministic state machine for serializing service starts across teardown.
  *
@@ -19,6 +21,7 @@ internal class VpnServiceSessionGate {
         val origin: Origin,
         val recoversSession: Long? = null,
         val stickyRecovery: Boolean = false,
+        val engineMode: VpnEngineMode = VpnEngineMode.STANDARD_CORE,
     )
 
     @Volatile var owner: Start? = null
