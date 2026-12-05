@@ -22,7 +22,7 @@ The archive's key files were compared against GitHub's v3.4.5 tag using Git blob
 
 This establishes provenance for the inspected snapshot. It does not mean every file in the archive has been independently audited.
 
-## Radiance pin and local Android behavior
+## Radiance pin and complete v3.4.5 vendor overlay
 
 The bridge's `go.mod` declares:
 
@@ -30,13 +30,40 @@ The bridge's `go.mod` declares:
 - Upstream module version: `v0.0.0-20261121161923-0c920c73b969`
 - Local source override: `replace github.com/getlantern/radiance => ./third_party/radiance`
 
-The vendored Radiance tree is therefore the source actually compiled; changing only the Go module version will not update the vendored code.
+The actual v3.4.5 vendored tree was compared file-by-file with the exact
+upstream Radiance commit `0c920c73b969be7e2e9a70f6b9591bb892b7e754`.
+The upstream tree has 429 files; the vendor tree has 431. No upstream files
+are missing, but **10 files differ and two files are added**. This is a
+material fork delta, not just one Android patch.
 
-The inspected Android-specific behavior in `third_party/radiance/vpn/boxoptions_default.go` forces the TUN stack to gVisor on Android and enables endpoint-independent NAT. The corresponding file SHA-256 in the supplied archive is:
+The exact 12-file vendor snapshot is now preserved in PARSCLOUD at
+`V2rayNG/lantern/radiance-overrides/`, with a Git submodule pin at
+`V2rayNG/lantern/radiance`. The overlay script
+`V2rayNG/lantern/apply-radiance-overrides.sh` verifies the upstream commit
+and all vendor blob hashes before and after applying the files.
 
-`67cb6f32f57be14f328156092a37d7b8e178f709409c791ec480db7b4c09a45f`
+The differences include:
 
-Treat this as a locally maintained patch that must be reviewed on every upstream bump. Do not silently overwrite it with an upstream copy. The full vendored tree must be diffed against the newly selected upstream commit before declaring the update complete.
+- `backend/radiance.go`, `servers/manager.go`, and `vpn/hostaccess.go`:
+  fail-closed Iran-pool filtering, persisted manager filtering, and pool
+  consistency between the server manager, picker and tunnel.
+- `vpn/boxoptions.go`: Iran-pool pinning, rule-set downloads routed through
+  the tunnel, and early IPv6 rejection behavior.
+- `vpn/boxoptions_default.go`: force gVisor on Android and enable
+  endpoint-independent NAT. This is required by the split-process TUN FD
+  handoff; the vendor comment records the reported TCP failure with the
+  system stack.
+- `go.mod` and `go.sum`: dependency pins changed to lantern-box 0.0.243
+  and outline-sdk/x 0.3.0-lantern.2.
+- Three changed test files and one additional pool-pin test preserve the
+  fork's regression coverage. The added `backend/probe_staging.go` is
+  protected by the `probe` build tag and is not included in production
+  builds.
+
+The upstream Radiance `LICENSE` file is byte-identical to the vendor copy
+(Git blob `f288702d2fa16d3cdf0035b15a9fcbc552cd88e7`). Preserve the GPL-3.0
+license and all notices. See `V2rayNG/lantern/RADIANCE_VENDOR_DELTA.md`
+for the complete file/hash inventory.
 
 ## Important stale-comment warning
 
@@ -62,7 +89,9 @@ For each new MSN-GUARD or Radiance release:
 2. Record the upstream tag, immutable commit SHA, archive SHA-256, Go module version, Go toolchain, NDK version, build tags, and all relevant source hashes.
 3. Fetch the new upstream source into a temporary comparison directory. Do not replace the current pinned source in place.
 4. Diff the complete old and new Radiance trees, including local modifications. Classify every local delta as still required, superseded upstream, or no longer applicable.
-5. Re-apply local Android patches as explicit patch files or narrowly scoped documented changes. Avoid editing vendored files without a reproducible patch.
+5. Rebase the explicit 12-file overlay against the newly selected upstream
+   commit. Re-evaluate every file; do not blindly copy the old overlay onto a
+   new upstream version. Update its manifest hashes only after review.
 6. Review the Go bridge API and TUN handoff protocol separately from the Radiance engine. If the protocol changes, update the PARSCLOUD adapter in its own commit.
 7. Update dependency locks and notices from the exact selected tree. Do not infer licenses from the repository's top-level license alone; inspect each vendored component and its license.
 8. Build the arm64 sidecar and APK in CI. Preserve build logs and generated binary hashes.
@@ -76,4 +105,11 @@ The supplied MSN-GUARD repository declares AGPL-3.0. The vendored Radiance sourc
 
 ## Current implementation status
 
-This is an updateability/provenance plan only. It does not import binaries or runtime code, change Gradle, modify the VPN service, alter Worker/D1, or deploy anything. The next implementation phase should import and pin the engine source and build it in isolation before touching the active VPN lifecycle.
+The Radiance submodule pin and exact v3.4.5 vendor overlay are now present in
+the Draft PR. A dedicated source-check workflow initializes all submodules,
+applies the overlay and runs the changed Radiance package tests. This is
+source maintenance groundwork only: no Lantern sidecar has been integrated
+into the PARSCLOUD APK, no runtime service path or UI tab has been added, and
+no Worker/D1 or Production resources have been changed. The next phase is to
+complete the source-check workflow, then implement the PARSCLOUD-owned Go
+sidecar adapter and Android TUN handoff without copying the AGPL bridge.
