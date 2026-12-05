@@ -28,17 +28,20 @@ internal class AndroidLanternHandoffConnection(
 
         val bytes = ByteArrayOutputStream(minOf(maxChars, 1024))
         val input = socket.inputStream
-        while (bytes.size() <= maxChars) {
+        while (true) {
             val next = input.read()
             if (next < 0) throw EOFException("sidecar closed before completing OPEN line")
             if (next == '\n'.code) {
+                if (bytes.size() >= maxChars) throw IOException("IPC line exceeds configured limit")
                 bytes.write(next)
                 return decodeUtf8(bytes.toByteArray())
             }
             if (next == '\r'.code) throw IOException("CR is not allowed in IPC lines")
+            // Reserve one byte for the terminating LF so the returned line
+            // can never exceed maxChars, including its delimiter.
+            if (bytes.size() >= maxChars - 1) throw IOException("IPC line exceeds configured limit")
             bytes.write(next)
         }
-        throw IOException("IPC line exceeds configured limit")
     }
 
     override fun sendText(line: String) {
