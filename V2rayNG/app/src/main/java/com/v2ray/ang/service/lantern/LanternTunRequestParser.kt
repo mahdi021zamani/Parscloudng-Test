@@ -1,6 +1,5 @@
 package com.v2ray.ang.service.lantern
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.net.Inet6Address
@@ -148,7 +147,7 @@ object LanternTunRequestParser {
                 part.isNotEmpty() &&
                     (part.length == 1 || part[0] != '0') &&
                     part.all(Char::isDigit) &&
-                    part.toIntOrNull() in 0..255
+                    part.toIntOrNull()?.let { it in 0..255 } == true
             }
         }
         if (!value.all { it in "0123456789abcdefABCDEF:." }) return false
