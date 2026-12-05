@@ -55,6 +55,21 @@ failure. The workflow has now been corrected to reproduce the repository's
 pinned native build/download steps. The corrected run must pass before the
 parser is considered verified.
 
+## Engine-mode session groundwork
+
+A pure `VpnEngineMode` model now defines `STANDARD_CORE` and `LANTERN`.
+Missing/empty mode values preserve the legacy standard path; unknown explicit
+values are rejected. `VpnServiceSessionGate.Start` carries this mode with a
+default of `STANDARD_CORE`, so its existing `copy(recoversSession = ...)`
+queue/promotion operations retain the captured mode. Regression tests cover
+Lantern mode through pending user promotion and system recovery.
+
+This is deliberately not wired to intent extras or persistent session storage
+yet. All current entry points still create the default standard mode, so no
+runtime connection behavior has changed. Durable mode storage, Always-on and
+START_STICKY resolution, and a dedicated VPN-only LauncherManager entry point
+remain required before the mode can be selected by the UI.
+
 ## Critical service integration finding
 
 The existing `VpnServiceSessionGate.Start` currently carries only session
@@ -91,16 +106,18 @@ captured when the session is created and checked against the session ID.
 ## Safe next integration sequence
 
 1. Finish and review parser unit-test CI.
-2. Add a pure engine-mode/session-contract model and tests without changing
-   the existing service path.
-3. Add a Lantern-only TUN Builder adapter that consumes the validated
+2. Add durable per-session engine-mode storage and a strict intent/recovery
+   resolver, with tests for null START_STICKY and Always-on starts.
+3. Add a dedicated VPN-only LauncherManager entry point that does not require
+   or overwrite a selected V2Ray profile.
+4. Add a Lantern-only TUN Builder adapter that consumes the validated
    request and preserves PARSCLOUD app exclusions, metering, notification,
    license and routing policy.
-4. Implement a bounded, cancellable LocalSocket handoff component with
+5. Implement a bounded, cancellable LocalSocket handoff component with
    explicit descriptor ownership and generation checks.
-5. Integrate the mutually exclusive Lantern lifecycle into CoreVpnService
+6. Integrate the mutually exclusive Lantern lifecycle into CoreVpnService
    only after the above components have tests.
-6. Verify V2Ray and WireGuard/Aether regression tests and device lifecycle
+7. Verify V2Ray and WireGuard/Aether regression tests and device lifecycle
    scenarios before building an installable test APK.
 
 No runtime connection mode or UI tab has been enabled by the parser work.
