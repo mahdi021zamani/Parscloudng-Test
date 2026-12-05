@@ -77,11 +77,14 @@ Always-on/system starts before constructing the gate request. The gate retains
 the mode across pending promotion. Legacy sessions with no stored mode resolve
 to `STANDARD_CORE`.
 
-There is still no Lantern-specific LauncherManager entry point or runtime
-branch in `CoreVpnService.startSession`. Thus all current starts remain on the
-existing standard path. The next safe step is to add the dedicated VPN-only
-Lantern entry point only alongside the mutually exclusive Lantern lifecycle,
-so an explicit Lantern request can never silently fall through to HEV/Xray.
+`CoreVpnService.startSession` now explicitly refuses a mode whose runtime is
+not implemented and tears down that rejected owner without passing it to HEV
+or Xray; a queued supported start can still be promoted. This is a fail-closed
+guard, not a Lantern connection implementation. There is still no
+Lantern-specific LauncherManager entry point or runtime branch. All current
+entry points write `standard-core`, so normal behavior remains unchanged.
+The next safe step is to add the dedicated VPN-only Lantern entry point only
+alongside the mutually exclusive Lantern lifecycle.
 
 ## Critical service integration finding
 
