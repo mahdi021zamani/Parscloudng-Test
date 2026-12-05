@@ -67,11 +67,21 @@ mode, and how Android Always-on reads the durable preference. Conflicting
 intent and session values are rejected. Regression tests cover missing legacy
 values, Lantern resolution, mismatches, queue promotion and system recovery.
 
-This is deliberately not wired to intent extras or persistent session storage
-yet. All current entry points still create the default standard mode, so no
-runtime connection behavior has changed. Durable mode storage, Always-on and
-START_STICKY resolution, and a dedicated VPN-only LauncherManager entry point
-remain required before the mode can be selected by the UI.
+The mode contract is now wired through the existing standard start path:
+`MmkvManager.beginServiceSession` can persist a per-session mode and update
+the preferred mode atomically; retirement removes the per-session record;
+`LauncherManager` currently writes `standard-core` for existing starts;
+`ServiceSessionContract.EXTRA_ENGINE_MODE` carries the value; and
+`CoreVpnService.onStartCommand` resolves internal, null START_STICKY and
+Always-on/system starts before constructing the gate request. The gate retains
+the mode across pending promotion. Legacy sessions with no stored mode resolve
+to `STANDARD_CORE`.
+
+There is still no Lantern-specific LauncherManager entry point or runtime
+branch in `CoreVpnService.startSession`. Thus all current starts remain on the
+existing standard path. The next safe step is to add the dedicated VPN-only
+Lantern entry point only alongside the mutually exclusive Lantern lifecycle,
+so an explicit Lantern request can never silently fall through to HEV/Xray.
 
 ## Critical service integration finding
 
