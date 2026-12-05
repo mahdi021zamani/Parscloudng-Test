@@ -89,14 +89,14 @@ func TestBuildOptions_Rulesets(t *testing.T) {
 				  "type": "remote",
 				  "tag": "sr-direct",
 				  "url": "https://ruleset.com/direct.srs",
-				  "download_detour": "direct",
+				  "download_detour": "auto",
 				  "update_interval": "24h0m0s"
 				},
 				{
 				  "type": "remote",
 				  "tag": "openai",
 				  "url": "https://ruleset.com/openai.srs",
-				  "download_detour": "direct",
+				  "download_detour": "auto",
 				  "update_interval": "24h0m0s"
 				}
 			]
@@ -493,4 +493,24 @@ func TestBuildOptions_AutoSelectOptions(t *testing.T) {
 	assert.EqualValues(t, urlTestInterval/time.Second, autoOpts.BackgroundIntervalSeconds,
 		"an unset interval keeps radiance's default")
 	assert.Equal(t, []string{"server-sent"}, base.Outbounds, "the shared options are not modified")
+}
+
+
+// TestDetourRuleSetsThroughTunnel keeps the field-network workaround intact:
+// remote rule-set downloads using direct/default routing must use auto-select,
+// while explicitly selected proxy detours and local rule-sets remain unchanged.
+func TestDetourRuleSetsThroughTunnel(t *testing.T) {
+	rulesets := []O.RuleSet{
+		{Type: "remote", Tag: "direct", RemoteOptions: O.RemoteRuleSet{DownloadDetour: "direct"}},
+		{Type: "remote", Tag: "default", RemoteOptions: O.RemoteRuleSet{}},
+		{Type: "remote", Tag: "custom", RemoteOptions: O.RemoteRuleSet{DownloadDetour: "manual-proxy"}},
+		{Type: "local", Tag: "local", RemoteOptions: O.RemoteRuleSet{DownloadDetour: "direct"}},
+	}
+
+	detourRuleSetsThroughTunnel(rulesets)
+
+	assert.Equal(t, AutoSelectTag, rulesets[0].RemoteOptions.DownloadDetour)
+	assert.Equal(t, AutoSelectTag, rulesets[1].RemoteOptions.DownloadDetour)
+	assert.Equal(t, "manual-proxy", rulesets[2].RemoteOptions.DownloadDetour)
+	assert.Equal(t, "direct", rulesets[3].RemoteOptions.DownloadDetour)
 }
