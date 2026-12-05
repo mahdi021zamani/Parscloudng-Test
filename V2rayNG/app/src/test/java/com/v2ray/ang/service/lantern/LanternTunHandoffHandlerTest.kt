@@ -101,6 +101,8 @@ class LanternTunHandoffHandlerTest {
             return request
         }
 
+        override fun close() = Unit
+
         override fun sendText(line: String) {
             textReplies += line
         }
