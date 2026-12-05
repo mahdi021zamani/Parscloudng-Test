@@ -146,6 +146,7 @@ func TestBuildOptions_Rulesets(t *testing.T) {
 			AdBlock:  cfg.AdBlock,
 		}
 		wantRule, wantRulesets := cfg.AdBlock.ToOptions()
+		detourRuleSetsThroughTunnel(wantRulesets)
 		// buildOptions round-trips the options through JSON, which lets sing-box
 		// fill in the reject action's default method; ToOptions leaves it unset.
 		wantRule.DefaultOptions.RejectOptions.Method = C.RuleActionRejectMethodDefault
