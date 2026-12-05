@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 90
     env:
       NDK_VERSION: "30.0.16248370"
-        steps:
+    steps:
       - name: Checkout with pinned native submodules
         uses: actions/checkout@v7
         with:
