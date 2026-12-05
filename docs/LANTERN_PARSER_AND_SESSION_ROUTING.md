@@ -51,9 +51,30 @@ The first attempt used a clean Gradle checkout without generated native inputs
 and failed before compiling the new parser: existing `CoreNativeManager` and
 `CoreServiceManager` imports could not resolve the Go-generated
 `libv2ray.aar` classes. This was a CI setup failure, not a parser test
-failure. The workflow has now been corrected to reproduce the repository's
-pinned native build/download steps. The corrected run must pass before the
-parser is considered verified.
+failure. The workflow now reproduces the pinned HEV and libv2ray AAR inputs.
+The current corrected run also includes the route-planner tests; it must pass
+before these components are considered verified.
+
+
+## Android route-plan translation
+
+`LanternTunBuilderPlan.kt` is a second pure component. It translates the
+validated engine request into the route fields supported by the device API:
+
+- API 33 and newer: use `routes4/routes6` and explicit
+  `excludes4/excludes6`.
+- API 29–32: use the engine's `route_ranges4/route_ranges6` compatibility
+  fields; explicit exclusions are not added through the unsupported API.
+- If the engine supplies no route list for an address family, use the
+  corresponding default route only when that family has a TUN address.
+- Keep the engine's DNS list, or the reference engine's local fallback
+  `172.19.0.2`, when auto-route is enabled.
+- With `auto_route=false`, keep interface addresses but add no DNS or routes.
+- Reject Android versions below the app's minSdk 29.
+
+This is still an engine-only route translation. The separate PARSCLOUD policy
+overlay described in `LANTERN_TUN_HANDOFF_PROTOCOL.md` is not implemented
+yet. The helper is not called by `CoreVpnService` and cannot establish a TUN.
 
 ## Engine-mode session groundwork
 
@@ -86,54 +107,42 @@ entry points write `standard-core`, so normal behavior remains unchanged.
 The next safe step is to add the dedicated VPN-only Lantern entry point only
 alongside the mutually exclusive Lantern lifecycle.
 
-## Critical service integration finding
+## Current service integration state
 
-The existing `VpnServiceSessionGate.Start` currently carries only session
-identity, start identity, origin, recovery identity and sticky-recovery state.
-It does not carry a connection-engine discriminator. `MmkvManager.beginServiceSession()`
-persists the numeric session identity but no engine metadata. The
-`LauncherManager.startContextService()` path also requires a selected and
-decodable V2Ray profile before it creates the VPN-service intent, and it
-chooses VPN vs proxy/root from global settings. A Lantern entry point therefore
-needs a dedicated VPN-only start path; it must not overwrite the selected
-V2Ray profile or route Lantern through proxy/root modes.
+The engine discriminator is now carried by `VpnServiceSessionGate.Start`.
+`MmkvManager` persists a mode per session and a durable preferred mode;
+`LauncherManager` currently records `standard-core` for all existing
+V2Ray/WireGuard entry points. `ServiceSessionContract.EXTRA_ENGINE_MODE`
+carries the mode to the service. Internal, null START_STICKY and Always-on
+starts resolve the mode before the gate accepts the request.
 
-`CoreVpnService.startSession` currently establishes the standard PARSCLOUD
-TUN before calling `startService()`, and `startService()` unconditionally
-starts `CoreServiceManager.startCoreLoop(mInterface)`. The ordinary setup
-also starts HEV through `runTun2socks()`.
+The standard start path still establishes the normal PARSCLOUD TUN, starts
+HEV and then starts the Xray/Aether core. `CoreVpnService.startSession`
+rejects `LANTERN` before any of those resources are created, because the
+Lantern runtime is not yet implemented. This fail-closed guard ensures a
+future Lantern intent cannot accidentally enter the standard path.
 
-Therefore an eventual Lantern selection must be carried as part of the
-session's durable identity/state, not as a transient UI-only flag. It must
-survive:
-
-- queued starts while an earlier session tears down;
-- pending-session promotion;
-- START_STICKY recovery;
-- Android Always-on/system starts;
-- subscription rejection and user stop;
-- service recreation and stale-session protection.
-
-Do not simply branch on a global preference at arbitrary points: a user
-changing the selected tab while an old session is tearing down could cause
-the old session to be restarted with a different engine. The mode must be
-captured when the session is created and checked against the session ID.
+The existing `CoreVpnService.stopAllService()` still unconditionally stops
+HEV and calls `CoreServiceManager.stopCoreLoopAndAwait()`. It must be
+refactored into mode-specific teardown before Lantern can own a session.
+Likewise, `mInterface` remains the standard-path `lateinit` descriptor;
+Lantern needs a separate session-scoped descriptor owner and handoff socket.
 
 ## Safe next integration sequence
 
-1. Finish and review parser unit-test CI.
-2. Add durable per-session engine-mode storage and a strict intent/recovery
-   resolver, with tests for null START_STICKY and Always-on starts.
-3. Add a dedicated VPN-only LauncherManager entry point that does not require
-   or overwrite a selected V2Ray profile.
-4. Add a Lantern-only TUN Builder adapter that consumes the validated
-   request and preserves PARSCLOUD app exclusions, metering, notification,
-   license and routing policy.
-5. Implement a bounded, cancellable LocalSocket handoff component with
-   explicit descriptor ownership and generation checks.
-6. Integrate the mutually exclusive Lantern lifecycle into CoreVpnService
-   only after the above components have tests.
-7. Verify V2Ray and WireGuard/Aether regression tests and device lifecycle
+1. Finish and review the focused parser, route-plan, session-gate and
+   restart-policy unit-test CI.
+2. Implement and test the PARSCLOUD policy overlay for routes, IPv6,
+   per-app exclusions and platform features.
+3. Add the independent, cancellable LocalSocket handoff component with
+   bounded OPEN payloads, SCM_RIGHTS transfer, generation checks and explicit
+   descriptor ownership.
+4. Add the dedicated VPN-only LauncherManager entry point without requiring
+   or overwriting a selected V2Ray profile.
+5. Refactor CoreVpnService startup and teardown into mutually exclusive
+   standard and Lantern resource paths while preserving the shared session,
+   license and notification lifecycle.
+6. Verify V2Ray and WireGuard/Aether regression tests and device lifecycle
    scenarios before building an installable test APK.
 
 No runtime connection mode or UI tab has been enabled by the parser work.
