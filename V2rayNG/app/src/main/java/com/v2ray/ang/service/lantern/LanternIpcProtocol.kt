@@ -8,8 +8,8 @@ package com.v2ray.ang.service.lantern
  * sufficient for descriptor-bearing messages.
  */
 internal object LanternIpcProtocol {
-    const val MAX_LINE_CHARS = LanternTunRequestParser.MAX_PAYLOAD_CHARS + OPEN_PREFIX.length
     private const val OPEN_PREFIX = "OPEN "
+    const val MAX_LINE_CHARS = LanternTunRequestParser.MAX_PAYLOAD_CHARS + OPEN_PREFIX.length
     private const val OK_PREFIX = "OK "
     private const val ERROR_PREFIX = "ERR "
     private val errorToken = Regex("[A-Z0-9_]{1,96}")
