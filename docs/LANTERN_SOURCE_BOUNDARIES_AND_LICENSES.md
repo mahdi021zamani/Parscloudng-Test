@@ -65,9 +65,23 @@ obligations before release.
 At the verified v3.4.5 commit, `THIRD_PARTY_NOTICES.md` still describes an
 older Radiance module pin and the old `novpn`/loopback SOCKS topology. The
 current `core/lanternbridge/go.mod` and `build-android.sh` instead describe
-a local vendored Radiance replacement and the real TUN handoff path. Treat
-that notice's architecture/version statements as stale for v3.4.5; do not
-copy them into PARSCLOUD documentation without correcting them.
+a local vendored Radiance replacement and the real TUN handoff path.
+
+There are also contradictory historical comments in the source:
+`LanternEngine.kt` contains an older pre-staged-fd comment saying the TUN
+must be sent before `/connect`, while its later 3.4.4 implementation comment
+and actual `startTunHandoffService` code describe engine-driven OPEN requests.
+Similarly, `cmd/lanternsidecar/main.go` has an old startup comment claiming
+the app sends the fd before `/connect`, while the actual
+`serveTunHandoff`/ `relayOneTunRequest` implementation waits for Radiance's
+OPEN request and relays it to Android. The implementation and current
+3.4.4+ protocol comments agree: Android connects the handoff socket, waits,
+then establishes and transfers a TUN only after Radiance sends OPEN during
+`ConnectVPN`.
+
+Treat those old comments and the notice's architecture/version statements as
+stale for v3.4.5; do not copy them into PARSCLOUD documentation without
+correcting them.
 
 ## Release gate
 
