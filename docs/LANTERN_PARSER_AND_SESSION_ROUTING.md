@@ -36,7 +36,7 @@ must still happen in the Builder adapter before establishing the interface.
 ## Unit-test coverage
 
 `V2rayNG/app/src/test/java/com/v2ray/ang/service/lantern/LanternTunRequestParserTest.kt`
-covers valid dual-stack options, defaults, disabled auto-route, missing IPv4,
+covers valid dual-stack options, defaults, disabled auto-route, IPv6 minimum MTU, missing IPv4,
 invalid MTU, non-integer MTU, hostnames in DNS, wrong address family,
 invalid CIDR prefix, malformed/oversized payloads and excessive route count.
 
