@@ -23,6 +23,7 @@ import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.ServiceSessionContract
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SubscriptionLicenseRepository
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.handler.SettingsManager
@@ -32,12 +33,19 @@ import com.v2ray.ang.util.Utils
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicBoolean
 
 @SuppressLint("VpnServicePolicy")
 class CoreVpnService : VpnService(), ServiceControl {
+    companion object {
+        private const val SUBSCRIPTION_VALIDATION_INTERVAL_MILLIS = 60_000L
+    }
+
     private lateinit var mInterface: ParcelFileDescriptor
     @Volatile private var isRunning = false
     private var tun2SocksService: Tun2SocksControl? = null
@@ -50,6 +58,7 @@ class CoreVpnService : VpnService(), ServiceControl {
     @Volatile private var userDisconnectRequested = false
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var subscriptionMonitorJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -97,6 +106,88 @@ class CoreVpnService : VpnService(), ServiceControl {
         networkCallback = null
     }
 
+    /**
+     * Revalidates the entitlement while this VPN session remains active, even when
+     * the launcher Activity is in the background. WorkManager remains a fallback.
+     */
+    private fun startSubscriptionMonitor(sessionId: Long) {
+        subscriptionMonitorJob?.cancel()
+        subscriptionMonitorJob = CoroutineScope(Dispatchers.IO).launch {
+            LogUtil.i(AppConfig.TAG, "Subscription monitor: background session loop started for session=${sessionId}")
+            while (isActive) {
+                delay(SUBSCRIPTION_VALIDATION_INTERVAL_MILLIS)
+                if (!isCurrentSubscriptionSession(sessionId)) break
+
+                when (val storedResult = SubscriptionLicenseRepository.readStoredLicense()) {
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Missing -> {
+                        requestSubscriptionSessionStop(sessionId, "stored license missing")
+                        break
+                    }
+
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Unreadable -> {
+                        // Storage/Keystore failures are not proof that the server revoked
+                        // the entitlement. Keep the tunnel up and retry on the next cycle.
+                        LogUtil.e(AppConfig.TAG, "Subscription monitor: stored license unreadable; keeping current session (${storedResult.reason})")
+                        continue
+                    }
+
+                    is SubscriptionLicenseRepository.StoredLicenseReadResult.Found -> {
+                        val license = storedResult.license
+                        when (val result = SubscriptionLicenseRepository.validate(license.key)) {
+                            is SubscriptionLicenseRepository.ValidationResult.Active -> {
+                                val saved = SubscriptionLicenseRepository.saveActiveLicense(
+                                    license.key,
+                                    result.expiresAtMillis,
+                                    result.serverTimeMillis,
+                                )
+                                LogUtil.i(AppConfig.TAG, "Subscription monitor: background validation ACTIVE; saved=${saved}")
+                            }
+
+                            is SubscriptionLicenseRepository.ValidationResult.Rejected -> {
+                                LogUtil.w(AppConfig.TAG, "Subscription monitor: background validation rejected status=${result.status}")
+                                requestSubscriptionSessionStop(sessionId, "server rejected license: ${result.status}")
+                                break
+                            }
+
+                            SubscriptionLicenseRepository.ValidationResult.NetworkError -> {
+                                val offlineAccess = SubscriptionLicenseRepository.hasOfflineAccess(license)
+                                LogUtil.w(AppConfig.TAG, "Subscription monitor: background validation NETWORK_ERROR; offlineAccess=${offlineAccess}")
+                                if (!offlineAccess) {
+                                    requestSubscriptionSessionStop(sessionId, "offline grace expired without successful validation")
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            LogUtil.i(AppConfig.TAG, "Subscription monitor: background session loop ended for session=${sessionId}")
+        }
+    }
+
+    private fun isCurrentSubscriptionSession(sessionId: Long): Boolean =
+        isRunning && activeSessionId == sessionId &&
+            MmkvManager.getActiveServiceSession() == sessionId &&
+            !MmkvManager.isServiceSessionRetired(sessionId)
+
+    /** Stop only the session that was validated; never stop a newer replacement session. */
+    private fun requestSubscriptionSessionStop(sessionId: Long, reason: String) {
+        ContextCompat.getMainExecutor(this).execute {
+            if (!isCurrentSubscriptionSession(sessionId)) {
+                LogUtil.i(AppConfig.TAG, "Subscription monitor: ignoring stale stop for session=${sessionId}")
+                return@execute
+            }
+            LogUtil.w(AppConfig.TAG, "Subscription monitor: stopping VPN session=${sessionId} because ${reason}")
+            MmkvManager.retireServiceSession(sessionId)
+            stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
+        }
+    }
+
+    private fun stopSubscriptionMonitor() {
+        subscriptionMonitorJob?.cancel()
+        subscriptionMonitorJob = null
+    }
+
     override fun onRevoke() {
         LogUtil.w(AppConfig.TAG, "StartCore-VPN: Permission revoked")
         stopService()
@@ -116,6 +207,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         } else {
             ""
         }
+        stopSubscriptionMonitor()
         unregisterSubscriptionNetworkCallback()
         CoreServiceManager.unregisterServiceReceiver(this)
         super.onDestroy()
@@ -322,6 +414,8 @@ class CoreVpnService : VpnService(), ServiceControl {
             stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
             return
         }
+
+        startSubscriptionMonitor(activeSessionId)
 
         // Start LAN sharing if enabled in settings
         RootLanSharing.startClientSharing(this)
@@ -591,6 +685,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
 
         sessionGate.beginTeardown(cause)
+        stopSubscriptionMonitor()
         unlockStart()
         isRunning = false
 
