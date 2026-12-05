@@ -22,7 +22,7 @@ internal class AndroidLanternHandoffConnection(
 
     override fun readLine(maxChars: Int, timeoutMillis: Int): String {
         require(maxChars > 0) { "maximum line length must be positive" }
-        require(timeoutMillis > 0) { "read timeout must be positive" }
+        require(timeoutMillis >= 0) { "read timeout must be zero (infinite) or positive" }
         check(socket.isConnected) { "handoff socket is not connected" }
         socket.soTimeout = timeoutMillis
 
