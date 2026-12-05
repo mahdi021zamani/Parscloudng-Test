@@ -17,7 +17,7 @@ class LanternIpcProtocolTest {
     fun acceptsMaximumSizedTunOptionsWithFinalNewline() {
         val base = """{"inet4_address":["10.0.0.2/32"]}"""
         val payload = base + " ".repeat(LanternTunRequestParser.MAX_PAYLOAD_CHARS - base.length)
-        val parsed = LanternIpcProtocol.parseSidecarLine("OPEN $payload\\n")
+        val parsed = LanternIpcProtocol.parseSidecarLine("OPEN $payload\n")
         assertEquals(payload, parsed.tunOptionsJson)
         assertEquals(LanternTunRequestParser.MAX_PAYLOAD_CHARS + 6, LanternIpcProtocol.MAX_LINE_CHARS)
     }
