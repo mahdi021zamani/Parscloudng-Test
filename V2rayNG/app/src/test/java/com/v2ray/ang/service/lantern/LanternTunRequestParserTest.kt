@@ -66,6 +66,13 @@ class LanternTunRequestParserTest {
     }
 
     @Test
+    fun rejectsIpv6BelowMinimumMtu() {
+        assertInvalid(
+            """{"mtu":1200,"inet4_address":["10.0.0.2/24"],"inet6_address":["fd00::2/64"]}"""
+        )
+    }
+
+    @Test
     fun rejectsOutOfRangeMtu() {
         assertInvalid("""{"mtu":12000,"inet4_address":["10.0.0.2/24"]}""")
     }
