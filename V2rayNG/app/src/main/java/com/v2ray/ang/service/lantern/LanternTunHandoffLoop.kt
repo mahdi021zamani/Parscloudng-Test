@@ -1,6 +1,6 @@
 package com.v2ray.ang.service.lantern
 
-import java.io.Closeable
+import java.io.Closeable\nimport java.io.IOException
 
 /**
  * Owns the latest Android TUN descriptor published to the sidecar.
@@ -13,13 +13,18 @@ import java.io.Closeable
  */
 internal class LanternTunHandleOwner : Closeable {
     private var current: LanternTunHandle? = null
+    private val retired = mutableListOf<LanternTunHandle>()
+    private var closeRequested = false
 
     @Synchronized
     fun replace(next: LanternTunHandle): Throwable? {
+        check(!closeRequested) { "TUN owner is shutting down" }
         val previous = current
         current = next
         if (previous == null || previous === next) return null
-        return runCatching { previous.close() }.exceptionOrNull()
+        return runCatching { previous.close() }
+            .exceptionOrNull()
+            ?.also { retired += previous }
     }
 
     @Synchronized
@@ -27,51 +32,28 @@ internal class LanternTunHandleOwner : Closeable {
 
     @Synchronized
     override fun close() {
-        val owned = current
-        current = null
-        owned?.close()
-    }
-}
+        closeRequested = true
+        val failures = mutableListOf<Throwable>()
 
-/**
- * Persistent reader for one sidecar lifetime. Radiance may request more than
- * one TUN over the same Unix stream as it restarts its tunnel.
- *
- * The loop does not close the active TUN or the connection on return: both
- * belong to [LanternSessionResources], which closes them only after the
- * sidecar has confirmed exit.
- */
-internal class LanternTunHandoffLoop(
-    private val handler: LanternTunHandoffHandler,
-    private val connection: LanternHandoffConnection,
-    private val tunOwner: LanternTunHandleOwner,
-    private val isCurrentGeneration: () -> Boolean,
-    private val onRejected: (LanternTunHandoffHandler.Result.Rejected) -> Unit = {},
-    private val onPreviousTunCloseFailure: (Throwable) -> Unit = {},
-) {
-    fun run() {
-        while (isCurrentGeneration()) {
-            when (val result = handler.handleOne(connection, isCurrentGeneration)) {
-                is LanternTunHandoffHandler.Result.Transferred -> {
-                    tunOwner.replace(result.tun)?.let(onPreviousTunCloseFailure)
-                }
+        retired.toList().forEach { handle ->
+            runCatching { handle.close() }
+                .onSuccess { retired.remove(handle) }
+                .onFailure { failures += it }
+        }
 
-                is LanternTunHandoffHandler.Result.Rejected -> {
-                    onRejected(result)
-                    // Invalid options and a transient Builder failure reject
-                    // only this OPEN. A stale session or broken stream cannot
-                    // safely service another request on this connection.
-                    if (result.code in TERMINAL_ERRORS) return
-                }
-            }
+        val active = current
+        if (active != null) {
+            runCatching { active.close() }
+                .onSuccess { if (current === active) current = null }
+                .onFailure { failures += it }
+        }
+
+        if (failures.isNotEmpty()) {
+            val first = failures.first()
+            failures.drop(1).forEach(first::addSuppressed)
+            throw IOException("Failed to close one or more Lantern TUN descriptors", first)
         }
     }
-
-    private companion object {
-        val TERMINAL_ERRORS = setOf(
-            "STALE_SESSION",
-            "SOCKET_READ_FAILED",
-            "FD_TRANSFER_FAILED",
-        )
-    }
 }
+
+
