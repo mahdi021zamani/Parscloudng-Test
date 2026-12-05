@@ -503,10 +503,10 @@ func TestBuildOptions_AutoSelectOptions(t *testing.T) {
 // while explicitly selected proxy detours and local rule-sets remain unchanged.
 func TestDetourRuleSetsThroughTunnel(t *testing.T) {
 	rulesets := []O.RuleSet{
-		{Type: "remote", Tag: "direct", RemoteOptions: O.RemoteRuleSet{DownloadDetour: badoption.Listable[string]{"direct"}}},
-		{Type: "remote", Tag: "default", RemoteOptions: O.RemoteRuleSet{}},
-		{Type: "remote", Tag: "custom", RemoteOptions: O.RemoteRuleSet{DownloadDetour: badoption.Listable[string]{"manual-proxy"}}},
-		{Type: "local", Tag: "local", RemoteOptions: O.RemoteRuleSet{DownloadDetour: badoption.Listable[string]{"direct"}}},
+		{Type: badoption.Listable[string]{"remote"}, Tag: "direct", RemoteOptions: O.RemoteRuleSet{DownloadDetour: "direct"}},
+		{Type: badoption.Listable[string]{"remote"}, Tag: "default", RemoteOptions: O.RemoteRuleSet{}},
+		{Type: badoption.Listable[string]{"remote"}, Tag: "custom", RemoteOptions: O.RemoteRuleSet{DownloadDetour: "manual-proxy"}},
+		{Type: badoption.Listable[string]{"local"}, Tag: "local", RemoteOptions: O.RemoteRuleSet{DownloadDetour: "direct"}},
 	}
 
 	detourRuleSetsThroughTunnel(rulesets)
