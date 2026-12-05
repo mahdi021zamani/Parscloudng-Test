@@ -127,10 +127,7 @@ jobs:
         working-directory: V2rayNG
         run: |
           chmod 755 gradlew
-          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest \\
-            --tests "com.v2ray.ang.service.lantern.LanternTunRequestParserTest" \\
-            --tests "com.v2ray.ang.service.lantern.VpnEngineModeTest" \\
-            --tests "com.v2ray.ang.service.VpnServiceSessionGateTest"
+          ./gradlew --no-daemon :app:testPlaystoreDebugUnitTest --tests "com.v2ray.ang.service.lantern.LanternTunRequestParserTest" --tests "com.v2ray.ang.service.lantern.VpnEngineModeTest" --tests "com.v2ray.ang.service.VpnServiceSessionGateTest"
 
       - name: Run full Play Store unit tests and Kotlin compilation
         working-directory: V2rayNG
