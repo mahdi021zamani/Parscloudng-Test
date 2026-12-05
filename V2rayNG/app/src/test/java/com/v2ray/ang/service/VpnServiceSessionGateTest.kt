@@ -398,6 +398,18 @@ class VpnServiceSessionGateTest {
     }
 
     @Test
+    fun rejectingLanternOwnerCanPromoteQueuedStandardSession() {
+        val gate = VpnServiceSessionGate()
+        gate.requestStart(user(5).copy(engineMode = VpnEngineMode.LANTERN), alwaysOnEnabled = true)
+        gate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+        gate.requestStart(user(7), alwaysOnEnabled = true)
+
+        val promoted = gate.finishTeardown()
+        assertEquals(7L, promoted?.sessionId)
+        assertEquals(VpnEngineMode.STANDARD_CORE, promoted?.engineMode)
+    }
+
+    @Test
     fun systemRecoveryRetainsTheModeResolvedForTheRecoveredSession() {
         val gate = VpnServiceSessionGate()
         gate.requestStart(user(5).copy(engineMode = VpnEngineMode.LANTERN), alwaysOnEnabled = true)
