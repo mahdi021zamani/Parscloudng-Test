@@ -5,7 +5,6 @@ import java.io.FileDescriptor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -90,8 +89,7 @@ class LanternTunHandoffLoopTest {
             assertTrue(maxChars > 0)
             assertEquals(0, timeoutMillis) // Persistent idle wait; sidecar may take time before OPEN.
             if (requests.isEmpty()) {
-                return throw EOFException("sidecar closed")
-                    .also { readFailure = it }
+                throw EOFException("sidecar closed").also { readFailure = it }
             }
             return requests.removeAt(0)
         }
