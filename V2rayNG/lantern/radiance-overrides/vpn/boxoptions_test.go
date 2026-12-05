@@ -503,16 +503,16 @@ func TestBuildOptions_AutoSelectOptions(t *testing.T) {
 // while explicitly selected proxy detours and local rule-sets remain unchanged.
 func TestDetourRuleSetsThroughTunnel(t *testing.T) {
 	rulesets := []O.RuleSet{
-		{Type: "remote", Tag: "direct", RemoteOptions: O.RemoteRuleSet{DownloadDetour: badoption.Listable[string]{"direct"}}},
-		{Type: "remote", Tag: "default", RemoteOptions: O.RemoteRuleSet{}},
-		{Type: "remote", Tag: "custom", RemoteOptions: O.RemoteRuleSet{DownloadDetour: badoption.Listable[string]{"manual-proxy"}}},
-		{Type: "local", Tag: "local", RemoteOptions: O.RemoteRuleSet{DownloadDetour: badoption.Listable[string]{"direct"}}},
+		{Type: "remote", Tag: badoption.Listable[string]{"direct"}, RemoteOptions: O.RemoteRuleSet{DownloadDetour: "direct"}},
+		{Type: "remote", Tag: badoption.Listable[string]{"default"}, RemoteOptions: O.RemoteRuleSet{}},
+		{Type: "remote", Tag: badoption.Listable[string]{"custom"}, RemoteOptions: O.RemoteRuleSet{DownloadDetour: "manual-proxy"}},
+		{Type: "local", Tag: badoption.Listable[string]{"local"}, RemoteOptions: O.RemoteRuleSet{DownloadDetour: "direct"}},
 	}
 
 	detourRuleSetsThroughTunnel(rulesets)
 
-	assert.Equal(t, badoption.Listable[string]{AutoSelectTag}, rulesets[0].RemoteOptions.DownloadDetour)
-	assert.Equal(t, badoption.Listable[string]{AutoSelectTag}, rulesets[1].RemoteOptions.DownloadDetour)
-	assert.Equal(t, badoption.Listable[string]{"manual-proxy"}, rulesets[2].RemoteOptions.DownloadDetour)
-	assert.Equal(t, badoption.Listable[string]{"direct"}, rulesets[3].RemoteOptions.DownloadDetour)
+	assert.Equal(t, "auto", rulesets[0].RemoteOptions.DownloadDetour)
+	assert.Equal(t, "auto", rulesets[1].RemoteOptions.DownloadDetour)
+	assert.Equal(t, "manual-proxy", rulesets[2].RemoteOptions.DownloadDetour)
+	assert.Equal(t, "direct", rulesets[3].RemoteOptions.DownloadDetour)
 }
