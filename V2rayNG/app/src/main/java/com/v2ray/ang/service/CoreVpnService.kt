@@ -39,6 +39,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicBoolean
+import com.v2ray.ang.service.lantern.VpnEngineMode
+import com.v2ray.ang.service.lantern.VpnEngineModeResolver
 
 @SuppressLint("VpnServicePolicy")
 class CoreVpnService : VpnService(), ServiceControl {
@@ -55,6 +57,7 @@ class CoreVpnService : VpnService(), ServiceControl {
     private val sessionGate = VpnServiceSessionGate()
     @Volatile private var latestStartId = 0
     @Volatile private var activeSessionId = 0L
+    @Volatile private var activeEngineMode = VpnEngineMode.STANDARD_CORE
     @Volatile private var userDisconnectRequested = false
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -232,49 +235,81 @@ class CoreVpnService : VpnService(), ServiceControl {
         val systemVpnStart = !hasInternalMarker && intent?.action == SERVICE_INTERFACE
         val alwaysOnEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isAlwaysOn()
 
-        val request = when {
-            internalStart -> {
-                val sessionId = intent?.getLongExtra(ServiceSessionContract.EXTRA_SESSION_ID, 0L) ?: 0L
-                if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
-                    LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting invalid or retired app session=$sessionId")
+        val request = try {
+            when {
+                internalStart -> {
+                    val sessionId = intent?.getLongExtra(ServiceSessionContract.EXTRA_SESSION_ID, 0L) ?: 0L
+                    if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
+                        LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting invalid or retired app session=${sessionId}")
+                        if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
+                        return restartModeForCurrentState()
+                    }
+                    val engineMode = VpnEngineModeResolver.resolveInternal(
+                        intent?.getStringExtra(ServiceSessionContract.EXTRA_ENGINE_MODE),
+                        MmkvManager.getServiceSessionEngineMode(sessionId),
+                    )
+                    VpnServiceSessionGate.Start(
+                        sessionId,
+                        startId,
+                        VpnServiceSessionGate.Origin.USER,
+                        engineMode = engineMode,
+                    )
+                }
+
+                systemVpnStart -> {
+                    if (!alwaysOnEnabled) {
+                        LogUtil.w(AppConfig.TAG, "StartCore-VPN: ignoring SERVICE_INTERFACE while Always-on is disabled")
+                        if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
+                        return restartModeForCurrentState()
+                    }
+                    val engineMode = VpnEngineModeResolver.resolveSystem(MmkvManager.getSelectedVpnEngineMode())
+                    val sessionId = MmkvManager.beginServiceSession(engineMode = engineMode.wireValue)
+                    VpnServiceSessionGate.Start(
+                        sessionId,
+                        startId,
+                        VpnServiceSessionGate.Origin.SYSTEM,
+                        engineMode = engineMode,
+                    )
+                }
+
+                intent == null -> {
+                    // START_STICKY may redeliver a null Intent. It resumes only the persisted
+                    // session and its captured engine mode; null is never an Always-on request.
+                    val sessionId = MmkvManager.getActiveServiceSession()
+                    if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
+                        LogUtil.i(AppConfig.TAG, "StartCore-VPN: no live session to recover from null sticky Intent")
+                        if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
+                        return restartModeForCurrentState()
+                    }
+                    val engineMode = VpnEngineModeResolver.resolveSticky(
+                        MmkvManager.getServiceSessionEngineMode(sessionId),
+                    )
+                    VpnServiceSessionGate.Start(
+                        sessionId,
+                        startId,
+                        VpnServiceSessionGate.Origin.USER,
+                        stickyRecovery = true,
+                        engineMode = engineMode,
+                    )
+                }
+
+                else -> {
+                    LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting unmarked non-system start")
                     if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
                     return restartModeForCurrentState()
                 }
-                VpnServiceSessionGate.Start(sessionId, startId, VpnServiceSessionGate.Origin.USER)
             }
-
-            systemVpnStart -> {
-                if (!alwaysOnEnabled) {
-                    LogUtil.w(AppConfig.TAG, "StartCore-VPN: ignoring SERVICE_INTERFACE while Always-on is disabled")
-                    if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
-                    return restartModeForCurrentState()
-                }
-                val sessionId = MmkvManager.beginServiceSession()
-                VpnServiceSessionGate.Start(sessionId, startId, VpnServiceSessionGate.Origin.SYSTEM)
+        } catch (error: IllegalArgumentException) {
+            val invalidSessionId = intent?.getLongExtra(
+                ServiceSessionContract.EXTRA_SESSION_ID,
+                MmkvManager.getActiveServiceSession(),
+            ) ?: MmkvManager.getActiveServiceSession()
+            LogUtil.e(AppConfig.TAG, "StartCore-VPN: rejecting invalid engine-mode contract", error)
+            if (invalidSessionId > 0L) MmkvManager.retireServiceSession(invalidSessionId)
+            if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) {
+                stopSelf(startId)
             }
-
-            intent == null -> {
-                // START_STICKY may redeliver a null Intent. It resumes only the persisted
-                // session; null is never interpreted as an Android Always-on start.
-                val sessionId = MmkvManager.getActiveServiceSession()
-                if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
-                    LogUtil.i(AppConfig.TAG, "StartCore-VPN: no live session to recover from null sticky Intent")
-                    if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
-                    return restartModeForCurrentState()
-                }
-                VpnServiceSessionGate.Start(
-                    sessionId,
-                    startId,
-                    VpnServiceSessionGate.Origin.USER,
-                    stickyRecovery = true,
-                )
-            }
-
-            else -> {
-                LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting unmarked non-system start")
-                if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
-                return restartModeForCurrentState()
-            }
+            return restartModeForCurrentState()
         }
 
         // A STOP is persisted in MMKV before its broadcast reaches this service.
@@ -302,7 +337,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
         LogUtil.i(
             AppConfig.TAG,
-            "StartCore-VPN: start session=${request.sessionId}, origin=${request.origin}, decision=$decision, alwaysOn=$alwaysOnEnabled"
+            "StartCore-VPN: start session=${request.sessionId}, engine=${request.engineMode.wireValue}, origin=${request.origin}, decision=$decision, alwaysOn=$alwaysOnEnabled"
         )
         when (decision) {
             VpnServiceSessionGate.StartDecision.START_NOW -> startSession(request)
@@ -368,6 +403,7 @@ class CoreVpnService : VpnService(), ServiceControl {
             return
         }
         activeSessionId = request.sessionId
+        activeEngineMode = request.engineMode
         userDisconnectRequested = false
         NotificationManager.ensureForeground()
         if (!tryLockStart()) {
