@@ -190,17 +190,56 @@ object MmkvManager {
     private const val KEY_ACTIVE_SERVICE_SESSION = "ACTIVE_SERVICE_SESSION"
     private const val KEY_LAST_ISSUED_SERVICE_SESSION = "LAST_ISSUED_SERVICE_SESSION"
     private const val KEY_RETIRED_SERVICE_SESSION_PREFIX = "RETIRED_SERVICE_SESSION_"
+    private const val KEY_SERVICE_SESSION_ENGINE_PREFIX = "SERVICE_SESSION_ENGINE_"
+    private const val KEY_SELECTED_VPN_ENGINE_MODE = "SELECTED_VPN_ENGINE_MODE"
 
     /**
      * Allocates a monotonically increasing request ID under MMKV's inter-process file lock.
      * The daemon promotes it to the active owner only after accepting the start request.
      * Every app-originated service start must carry this ID and the private marker.
      */
-    fun beginServiceSession(): Long = withProfileIndexLock {
+    fun beginServiceSession(
+        engineMode: String? = null,
+        updatePreferredMode: Boolean = false,
+    ): Long = withProfileIndexLock {
+        val normalizedMode = engineMode?.trim()?.takeIf { it.isNotEmpty() }
+        require(engineMode == null || (normalizedMode != null && normalizedMode.length <= 64)) {
+            "Invalid VPN engine mode"
+        }
         val next = mainStorage.decodeLong(KEY_SERVICE_SESSION_COUNTER, 0L) + 1L
         requireStorageWrite(mainStorage.encode(KEY_SERVICE_SESSION_COUNTER, next), "Failed to persist service session counter")
         requireStorageWrite(mainStorage.encode(KEY_LAST_ISSUED_SERVICE_SESSION, next), "Failed to persist last issued service session")
+        normalizedMode?.let {
+            requireStorageWrite(
+                mainStorage.encode(KEY_SERVICE_SESSION_ENGINE_PREFIX + next, it),
+                "Failed to persist service session engine mode",
+            )
+            if (updatePreferredMode) {
+                requireStorageWrite(
+                    mainStorage.encode(KEY_SELECTED_VPN_ENGINE_MODE, it),
+                    "Failed to persist selected VPN engine mode",
+                )
+            }
+        }
         next
+    }
+
+    fun getServiceSessionEngineMode(sessionId: Long): String? {
+        if (sessionId <= 0L) return null
+        return mainStorage.decodeString(KEY_SERVICE_SESSION_ENGINE_PREFIX + sessionId)
+    }
+
+    fun getSelectedVpnEngineMode(): String? =
+        mainStorage.decodeString(KEY_SELECTED_VPN_ENGINE_MODE)
+
+    fun setSelectedVpnEngineMode(engineMode: String): Boolean {
+        val normalizedMode = engineMode.trim()
+        require(normalizedMode.isNotEmpty() && normalizedMode.length <= 64) {
+            "Invalid VPN engine mode"
+        }
+        return withProfileIndexLock {
+            mainStorage.encode(KEY_SELECTED_VPN_ENGINE_MODE, normalizedMode)
+        }
     }
 
     fun getActiveServiceSession(): Long = mainStorage.decodeLong(KEY_ACTIVE_SERVICE_SESSION, 0L)
@@ -227,6 +266,7 @@ object MmkvManager {
             return@withProfileIndexLock null
         }
         if (activeSession == targetSession) mainStorage.remove(KEY_ACTIVE_SERVICE_SESSION)
+        mainStorage.remove(KEY_SERVICE_SESSION_ENGINE_PREFIX + targetSession)
         targetSession
     }
 
@@ -235,6 +275,7 @@ object MmkvManager {
         return withProfileIndexLock {
             if (mainStorage.decodeLong(KEY_ACTIVE_SERVICE_SESSION, 0L) == sessionId) {
                 mainStorage.remove(KEY_ACTIVE_SERVICE_SESSION)
+                mainStorage.remove(KEY_SERVICE_SESSION_ENGINE_PREFIX + sessionId)
                 true
             } else {
                 false
@@ -268,6 +309,7 @@ object MmkvManager {
             if (mainStorage.decodeLong(KEY_ACTIVE_SERVICE_SESSION, 0L) == sessionId) {
                 mainStorage.remove(KEY_ACTIVE_SERVICE_SESSION)
             }
+            mainStorage.remove(KEY_SERVICE_SESSION_ENGINE_PREFIX + sessionId)
             saved
         }
     }
