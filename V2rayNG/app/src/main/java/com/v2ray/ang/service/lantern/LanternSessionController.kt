@@ -1,6 +1,8 @@
 package com.v2ray.ang.service.lantern
 
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -29,6 +31,12 @@ internal class LanternSessionController(
 
     private val startInProgress = AtomicBoolean(false)
 
+    @Volatile
+    private var startFinished: CountDownLatch? = null
+
+    @Volatile
+    private var startThread: Thread? = null
+
     /**
      * Blocking startup/connect operation. Invoke only from a worker thread.
      * Returns only after Radiance reports a successful /connect response.
@@ -41,6 +49,9 @@ internal class LanternSessionController(
         connectTimeoutSeconds: Long = DEFAULT_CONNECT_TIMEOUT_SECONDS,
     ): LanternControlResponse {
         check(startInProgress.compareAndSet(false, true)) { "Lantern startup is already in progress" }
+        val completion = CountDownLatch(1)
+        startFinished = completion
+        startThread = Thread.currentThread()
         val session: LanternSidecarRuntime.Session
         try {
             synchronized(lifecycleLock) {
@@ -116,6 +127,9 @@ internal class LanternSessionController(
             throw error
         } finally {
             startInProgress.set(false)
+            completion.countDown()
+            startFinished = null
+            startThread = null
         }
     }
 
@@ -143,6 +157,11 @@ internal class LanternSessionController(
                     Thread.currentThread().interrupt()
                 }
             }
+            if (Thread.currentThread() !== startThread) {
+                runCatching {
+                    startFinished?.await(START_COMPLETION_JOIN_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+                }
+            }
             synchronized(lifecycleLock) {
                 if (activeSession === session) {
                     activeSession = null
@@ -159,6 +178,7 @@ internal class LanternSessionController(
     private companion object {
         const val DEFAULT_CONNECT_TIMEOUT_SECONDS = 180L
         const val HANDOFF_JOIN_TIMEOUT_MILLIS = 2_000L
+        const val START_COMPLETION_JOIN_TIMEOUT_MILLIS = 5_000L
         const val HANDOFF_THREAD_NAME = "PARSCLOUD-Lantern-TUN-handoff"
         val TERMINAL_HANDOFF_ERRORS = setOf(
             "STALE_SESSION",
