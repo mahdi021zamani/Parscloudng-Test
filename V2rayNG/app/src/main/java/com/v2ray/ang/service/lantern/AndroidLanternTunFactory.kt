@@ -116,8 +116,8 @@ internal data class LanternTunBuilderPlan(
                     LanternTunRequestParser.Prefix("2000::", 3),
                     LanternTunRequestParser.Prefix("fc00::", 18),
                 )
-                val dnsHostRoutes = dnsServers.filter { ':' !in it }.map {
-                    LanternTunRequestParser.Prefix(it, 32)
+                val dnsHostRoutes = dnsServers.map { address ->
+                    LanternTunRequestParser.Prefix(address, if (':' in address) 128 else 32)
                 }
                 routes.flatMap { route ->
                     (public4 + dnsHostRoutes + public6).mapNotNull { allowed ->
