@@ -37,8 +37,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicBoolean
+import com.v2ray.ang.service.lantern.VpnEngineMode
+import com.v2ray.ang.service.lantern.VpnEngineModeResolver
+import com.v2ray.ang.service.lantern.AndroidLanternTunFactory
+import com.v2ray.ang.service.lantern.LanternLocaleResolver
+import com.v2ray.ang.service.lantern.LanternSessionController
+import com.v2ray.ang.service.lantern.LanternSidecarRuntime
 
 @SuppressLint("VpnServicePolicy")
 class CoreVpnService : VpnService(), ServiceControl {
@@ -48,6 +55,8 @@ class CoreVpnService : VpnService(), ServiceControl {
 
     private lateinit var mInterface: ParcelFileDescriptor
     @Volatile private var isRunning = false
+    @Volatile private var isConnecting = false
+    @Volatile private var lanternSessionController: LanternSessionController? = null
     private var tun2SocksService: Tun2SocksControl? = null
     private val isStartingLock = AtomicBoolean(false)
     private val isStoppingLock = AtomicBoolean(false)
@@ -55,6 +64,7 @@ class CoreVpnService : VpnService(), ServiceControl {
     private val sessionGate = VpnServiceSessionGate()
     @Volatile private var latestStartId = 0
     @Volatile private var activeSessionId = 0L
+    @Volatile private var activeEngineMode = VpnEngineMode.STANDARD_CORE
     @Volatile private var userDisconnectRequested = false
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -208,19 +218,44 @@ class CoreVpnService : VpnService(), ServiceControl {
             ""
         }
         stopSubscriptionMonitor()
+        isRunning = false
+        isConnecting = false
         unregisterSubscriptionNetworkCallback()
         CoreServiceManager.unregisterServiceReceiver(this)
         super.onDestroy()
         LogUtil.i(AppConfig.TAG, "StartCore-VPN: Service destroyed")
 
-        // A normal stop also sets isRunning=false before native shutdown finishes.
-        // The close helper is idempotent, so onDestroy can safely cover both normal and
-        // unexpected service destruction without racing the stop coroutine.
+        // A normal stop reaches onDestroy only after its engine owner has exited.
+        // If Android destroys the service unexpectedly, still reap the isolated
+        // sidecar before allowing its TUN descriptors to outlive the service.
         closeVpnInterface()
-
         unlockStart()
-        MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_STOP_SUCCESS, stopMessage, activeSessionId)
-        NotificationManager.cancelNotification()
+
+        val orphanedLantern = lanternSessionController
+        if (orphanedLantern != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                var shutdown = orphanedLantern.stop()
+                while (shutdown != null && !shutdown.resourcesClosed) {
+                    delay(1_000L)
+                    shutdown = orphanedLantern.stop()
+                }
+                if (lanternSessionController === orphanedLantern) {
+                    lanternSessionController = null
+                }
+                ContextCompat.getMainExecutor(this@CoreVpnService).execute {
+                    MessageHelper.sendMsg2UI(
+                        this@CoreVpnService,
+                        AppConfig.MSG_STATE_STOP_SUCCESS,
+                        stopMessage,
+                        activeSessionId,
+                    )
+                    NotificationManager.cancelNotification()
+                }
+            }
+        } else {
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_STOP_SUCCESS, stopMessage, activeSessionId)
+            NotificationManager.cancelNotification()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -232,49 +267,82 @@ class CoreVpnService : VpnService(), ServiceControl {
         val systemVpnStart = !hasInternalMarker && intent?.action == SERVICE_INTERFACE
         val alwaysOnEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isAlwaysOn()
 
-        val request = when {
-            internalStart -> {
-                val sessionId = intent?.getLongExtra(ServiceSessionContract.EXTRA_SESSION_ID, 0L) ?: 0L
-                if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
-                    LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting invalid or retired app session=$sessionId")
+        val request = try {
+            when {
+                internalStart -> {
+                    val sessionId = intent?.getLongExtra(ServiceSessionContract.EXTRA_SESSION_ID, 0L) ?: 0L
+                    if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
+                        LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting invalid or retired app session=${sessionId}")
+                        if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
+                        return restartModeForCurrentState()
+                    }
+                    val engineMode = VpnEngineModeResolver.resolveInternal(
+                        intent?.getStringExtra(ServiceSessionContract.EXTRA_ENGINE_MODE),
+                        MmkvManager.getServiceSessionEngineMode(sessionId),
+                    )
+                    VpnServiceSessionGate.Start(
+                        sessionId,
+                        startId,
+                        VpnServiceSessionGate.Origin.USER,
+                        engineMode = engineMode,
+                    )
+                }
+
+                systemVpnStart -> {
+                    if (!alwaysOnEnabled) {
+                        LogUtil.w(AppConfig.TAG, "StartCore-VPN: ignoring SERVICE_INTERFACE while Always-on is disabled")
+                        if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
+                        return restartModeForCurrentState()
+                    }
+                    val engineMode = VpnEngineModeResolver.resolveSystem(MmkvManager.getSelectedVpnEngineMode())
+                    val sessionId = MmkvManager.beginServiceSession(engineMode = engineMode.wireValue)
+                    VpnServiceSessionGate.Start(
+                        sessionId,
+                        startId,
+                        VpnServiceSessionGate.Origin.SYSTEM,
+                        engineMode = engineMode,
+                    )
+                }
+
+                intent == null -> {
+                    // START_STICKY may redeliver a null Intent. It resumes only the persisted
+                    // session and its captured engine mode; null is never an Always-on request.
+                    val sessionId = MmkvManager.getActiveServiceSession()
+                    if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
+                        LogUtil.i(AppConfig.TAG, "StartCore-VPN: no live session to recover from null sticky Intent")
+                        if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
+                        return restartModeForCurrentState()
+                    }
+                    val engineMode = VpnEngineModeResolver.resolveSticky(
+                        MmkvManager.getServiceSessionEngineMode(sessionId),
+                    )
+                    VpnServiceSessionGate.Start(
+                        sessionId,
+                        startId,
+                        VpnServiceSessionGate.Origin.USER,
+                        stickyRecovery = true,
+                        engineMode = engineMode,
+                    )
+                }
+
+                else -> {
+                    LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting unmarked non-system start")
                     if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
                     return restartModeForCurrentState()
                 }
-                VpnServiceSessionGate.Start(sessionId, startId, VpnServiceSessionGate.Origin.USER)
             }
-
-            systemVpnStart -> {
-                if (!alwaysOnEnabled) {
-                    LogUtil.w(AppConfig.TAG, "StartCore-VPN: ignoring SERVICE_INTERFACE while Always-on is disabled")
-                    if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
-                    return restartModeForCurrentState()
-                }
-                val sessionId = MmkvManager.beginServiceSession()
-                VpnServiceSessionGate.Start(sessionId, startId, VpnServiceSessionGate.Origin.SYSTEM)
+        } catch (error: IllegalArgumentException) {
+            val invalidSessionId = when {
+                internalStart -> intent?.getLongExtra(ServiceSessionContract.EXTRA_SESSION_ID, 0L) ?: 0L
+                intent == null -> MmkvManager.getActiveServiceSession()
+                else -> 0L
             }
-
-            intent == null -> {
-                // START_STICKY may redeliver a null Intent. It resumes only the persisted
-                // session; null is never interpreted as an Android Always-on start.
-                val sessionId = MmkvManager.getActiveServiceSession()
-                if (sessionId <= 0L || MmkvManager.isServiceSessionRetired(sessionId)) {
-                    LogUtil.i(AppConfig.TAG, "StartCore-VPN: no live session to recover from null sticky Intent")
-                    if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
-                    return restartModeForCurrentState()
-                }
-                VpnServiceSessionGate.Start(
-                    sessionId,
-                    startId,
-                    VpnServiceSessionGate.Origin.USER,
-                    stickyRecovery = true,
-                )
+            LogUtil.e(AppConfig.TAG, "StartCore-VPN: rejecting invalid engine-mode contract", error)
+            if (invalidSessionId > 0L) MmkvManager.retireServiceSession(invalidSessionId)
+            if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) {
+                stopSelf(startId)
             }
-
-            else -> {
-                LogUtil.w(AppConfig.TAG, "StartCore-VPN: rejecting unmarked non-system start")
-                if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) stopSelf(startId)
-                return restartModeForCurrentState()
-            }
+            return restartModeForCurrentState()
         }
 
         // A STOP is persisted in MMKV before its broadcast reaches this service.
@@ -302,7 +370,7 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
         LogUtil.i(
             AppConfig.TAG,
-            "StartCore-VPN: start session=${request.sessionId}, origin=${request.origin}, decision=$decision, alwaysOn=$alwaysOnEnabled"
+            "StartCore-VPN: start session=${request.sessionId}, engine=${request.engineMode.wireValue}, origin=${request.origin}, decision=$decision, alwaysOn=$alwaysOnEnabled"
         )
         when (decision) {
             VpnServiceSessionGate.StartDecision.START_NOW -> startSession(request)
@@ -330,14 +398,20 @@ class CoreVpnService : VpnService(), ServiceControl {
         return restartModeForCurrentState()
     }
 
-    // START_STICKY is a service-level policy: an ignored duplicate Intent must not
-    // downgrade a still-running owner or an in-flight teardown to NOT_STICKY.
-    private fun restartModeForCurrentState(): Int =
-        if (sessionGate.owner != null || sessionGate.pending != null || isStoppingLock.get()) {
-            START_STICKY
-        } else {
-            START_NOT_STICKY
-        }
+    // A sticky restart is safe only when the standard daemon core and its VPN
+    // interface are live and reconstructible. Lantern deliberately stays
+    // NOT_STICKY until its process + handoff + TUN recovery contract is persisted.
+    private fun restartModeForCurrentState(): Int {
+        val shouldRestartSticky = VpnServiceRestartPolicy.shouldReturnSticky(
+            ownerMode = sessionGate.owner?.engineMode,
+            serviceRunning = isRunning,
+            interfaceInitialized = ::mInterface.isInitialized,
+            interfaceClosed = isInterfaceClosed.get(),
+            coreRunning = CoreServiceManager.isRunning(),
+            stopping = isStoppingLock.get(),
+        )
+        return if (shouldRestartSticky) START_STICKY else START_NOT_STICKY
+    }
 
     private fun isStartStillValid(request: VpnServiceSessionGate.Start): Boolean {
         if (MmkvManager.isServiceSessionRetired(request.sessionId)) return false
@@ -359,6 +433,25 @@ class CoreVpnService : VpnService(), ServiceControl {
             }
             return
         }
+        if (request.engineMode == VpnEngineMode.LANTERN) {
+            startLanternSession(request)
+            return
+        }
+        if (!request.engineMode.hasRuntimeImplementation) {
+            LogUtil.e(
+                AppConfig.TAG,
+                "StartCore-VPN: refusing engine=${request.engineMode.wireValue}; its isolated runtime is not integrated yet",
+            )
+            MmkvManager.retireServiceSession(request.sessionId)
+            sessionGate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+            val promoted = sessionGate.finishTeardown()
+            if (promoted != null) {
+                startSession(promoted)
+            } else if (sessionGate.finishServiceIfIdle()) {
+                stopSelf(latestStartId)
+            }
+            return
+        }
         if (!MmkvManager.setActiveServiceSession(request.sessionId)) {
             LogUtil.w(AppConfig.TAG, "StartCore-VPN: session was retired before ownership could be acquired")
             sessionGate.clearOwner()
@@ -368,6 +461,7 @@ class CoreVpnService : VpnService(), ServiceControl {
             return
         }
         activeSessionId = request.sessionId
+        activeEngineMode = request.engineMode
         userDisconnectRequested = false
         NotificationManager.ensureForeground()
         if (!tryLockStart()) {
@@ -396,8 +490,185 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
     }
 
+
+    /**
+     * Starts Radiance as a separate engine. It owns its own process and TUN
+     * handoff; the standard HEV/Xray/Aether startup path is never entered.
+     */
+    private fun startLanternSession(request: VpnServiceSessionGate.Start) {
+        // The standard core has its own daemon-side entitlement guard. Lantern
+        // bypasses CoreServiceManager.startCoreLoop, so enforce the same rule here
+        // for app starts, Always-on VPN and direct system restarts.
+        if (!SubscriptionLicenseRepository.hasActiveLocalLicense()) {
+            val message = getString(R.string.simple_license_required)
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: refusing Lantern without an active local license")
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE, message, request.sessionId)
+            MmkvManager.retireServiceSession(request.sessionId)
+            sessionGate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+            val promoted = sessionGate.finishTeardown()
+            if (promoted != null) {
+                startSession(promoted)
+            } else if (sessionGate.finishServiceIfIdle()) {
+                stopSelf(latestStartId)
+            }
+            return
+        }
+
+        if (!SettingsManager.isVpnMode() || SettingsManager.isRootMode()) {
+            val message = "Lantern requires VPN mode and cannot run in root mode"
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: refusing Lantern outside VPN mode")
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE, message, request.sessionId)
+            MmkvManager.retireServiceSession(request.sessionId)
+            sessionGate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+            val promoted = sessionGate.finishTeardown()
+            if (promoted != null) {
+                startSession(promoted)
+            } else if (sessionGate.finishServiceIfIdle()) {
+                stopSelf(latestStartId)
+            }
+            return
+        }
+
+        if (!MmkvManager.setActiveServiceSession(request.sessionId)) {
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: Lantern session was retired before ownership")
+            sessionGate.clearOwner()
+            if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) {
+                stopSelf(latestStartId)
+            }
+            return
+        }
+
+        activeSessionId = request.sessionId
+        activeEngineMode = VpnEngineMode.LANTERN
+        userDisconnectRequested = false
+        isRunning = false
+        isConnecting = true
+        NotificationManager.ensureForeground()
+
+        if (!tryLockStart()) {
+            isConnecting = false
+            if (isStoppingLock.get()) return
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: Lantern start lock unavailable")
+            sessionGate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+            sessionGate.finishTeardown()
+            MmkvManager.clearActiveServiceSession(request.sessionId)
+            stopSelf(latestStartId)
+            return
+        }
+
+        if (prepare(this) != null) {
+            isConnecting = false
+            MessageHelper.sendMsg2UI(
+                this,
+                AppConfig.MSG_STATE_START_FAILURE,
+                "VPN permission is not granted",
+                request.sessionId,
+            )
+            stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
+            return
+        }
+
+        MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_CONNECTING, "", request.sessionId)
+        CoreServiceManager.reportCurrentStateToUi()
+
+        val controller = LanternSessionController(
+            runtime = LanternSidecarRuntime(
+                logLine = { line -> LogUtil.i(AppConfig.TAG, "Lantern: $line") },
+            ),
+            tunFactory = AndroidLanternTunFactory(
+                service = this,
+                configurePolicy = { builder, _ ->
+                    // Radiance supplies its own addresses, DNS and route plan.
+                    // Keep PARSCLOUD's package-routing and Android proxy policy,
+                    // but do not add the standard Xray/HEV network routes here.
+                    configurePerAppProxy(builder)
+                    configureLanternPlatformFeatures(builder)
+                },
+            ),
+            onRejected = { rejected ->
+                val message = "Lantern TUN handoff rejected: ${rejected.code}"
+                rejected.cause?.let { LogUtil.w(AppConfig.TAG, message, it) }
+                    ?: LogUtil.w(AppConfig.TAG, message)
+            },
+            onTerminalHandoffFailure = { rejected ->
+                ContextCompat.getMainExecutor(this).execute {
+                    if (activeSessionId != request.sessionId ||
+                        activeEngineMode != VpnEngineMode.LANTERN ||
+                        isStoppingLock.get() ||
+                        MmkvManager.isServiceSessionRetired(request.sessionId)
+                    ) return@execute
+                    val message = "Lantern TUN handoff stopped: ${rejected.code}"
+                    rejected.cause?.let { LogUtil.e(AppConfig.TAG, message, it) }
+                        ?: LogUtil.e(AppConfig.TAG, message)
+                    MmkvManager.retireServiceSession(request.sessionId)
+                    stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
+                }
+            },
+        )
+        lanternSessionController = controller
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                controller.start(
+                    filesDirectory = filesDir,
+                    nativeLibraryDirectory = File(applicationInfo.nativeLibraryDir),
+                    locale = LanternLocaleResolver.resolve(this@CoreVpnService),
+                    isSessionCurrent = {
+                        activeSessionId == request.sessionId &&
+                            activeEngineMode == VpnEngineMode.LANTERN &&
+                            !isStoppingLock.get() &&
+                            isStartStillValid(request)
+                    },
+                )
+
+                ContextCompat.getMainExecutor(this@CoreVpnService).execute {
+                    if (lanternSessionController !== controller ||
+                        activeSessionId != request.sessionId ||
+                        isStoppingLock.get() ||
+                        !isStartStillValid(request)
+                    ) return@execute
+
+                    isConnecting = false
+                    isRunning = true
+                    startSubscriptionMonitor(request.sessionId)
+                    RootLanSharing.startClientSharing(this@CoreVpnService)
+                    MessageHelper.sendMsg2UI(
+                        this@CoreVpnService,
+                        AppConfig.MSG_STATE_START_SUCCESS,
+                        "",
+                        request.sessionId,
+                    )
+                    unlockStart()
+                    CoreServiceManager.reportCurrentStateToUi()
+                    LogUtil.i(AppConfig.TAG, "Lantern session connected successfully: ${request.sessionId}")
+                }
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Lantern session startup failed", error)
+                ContextCompat.getMainExecutor(this@CoreVpnService).execute {
+                    if (lanternSessionController !== controller) return@execute
+                    isConnecting = false
+                    if (!isStoppingLock.get()) {
+                        MessageHelper.sendMsg2UI(
+                            this@CoreVpnService,
+                            AppConfig.MSG_STATE_START_FAILURE,
+                            error.message?.takeIf { it.isNotBlank() } ?: "Lantern connection failed",
+                            request.sessionId,
+                        )
+                        stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
+                    }
+                }
+            }
+        }
+    }
+
     override val serviceSessionId: Long
         get() = activeSessionId
+
+    override val isServiceRunning: Boolean
+        get() = activeEngineMode == VpnEngineMode.LANTERN && isRunning
+
+    override val isServiceConnecting: Boolean
+        get() = activeEngineMode == VpnEngineMode.LANTERN && isConnecting
 
     override fun getService(): Service {
         return this
@@ -609,6 +880,17 @@ class CoreVpnService : VpnService(), ServiceControl {
     }
 
     /**
+     * Lantern has no PARSCLOUD local HTTP proxy on the standard Xray port.
+     * Preserve the unmetered VPN hint without publishing a dead HTTP proxy
+     * from the standard-core configuration.
+     */
+    private fun configureLanternPlatformFeatures(builder: Builder) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(false)
+        }
+    }
+
+    /**
      * Configures per-app proxy rules for the VPN builder.
      *
      * - If per-app proxy is not enabled, disallow the VPN service's own package.
@@ -688,22 +970,41 @@ class CoreVpnService : VpnService(), ServiceControl {
         stopSubscriptionMonitor()
         unlockStart()
         isRunning = false
+        isConnecting = false
 
         val tunnel = tun2SocksService
         tun2SocksService = null
+        val lantern = if (activeEngineMode == VpnEngineMode.LANTERN) lanternSessionController else null
 
-        // HEV's JNI stop joins its native worker thread. Run it off the service
-        // main thread, then await Aether and Xray before releasing the TUN descriptor.
+        // HEV and Xray/Aether belong only to STANDARD_CORE. Lantern has its
+        // own sidecar owner and must exit before its handoff channel or TUN
+        // descriptors can be released.
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { tunnel?.stopTun2Socks() }
                 .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: HEV shutdown failed", it) }
             runCatching { RootLanSharing.stopClientSharing(this@CoreVpnService) }
                 .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: LAN sharing shutdown failed", it) }
-            runCatching { CoreServiceManager.stopCoreLoopAndAwait(notifyUi = false) }
-                .onSuccess { stopped ->
-                    if (!stopped) LogUtil.w(AppConfig.TAG, "StartCore-VPN: one or more native components did not confirm shutdown")
+
+            if (activeEngineMode == VpnEngineMode.LANTERN) {
+                if (lantern != null) {
+                    var shutdown = lantern.stop()
+                    while (shutdown != null && !shutdown.resourcesClosed) {
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "StartCore-VPN: Lantern sidecar has not confirmed exit; keeping TUN resources open",
+                        )
+                        delay(1_000L)
+                        shutdown = lantern.stop()
+                    }
+                    if (lanternSessionController === lantern) lanternSessionController = null
                 }
-                .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: core shutdown failed", it) }
+            } else {
+                runCatching { CoreServiceManager.stopCoreLoopAndAwait(notifyUi = false) }
+                    .onSuccess { stopped ->
+                        if (!stopped) LogUtil.w(AppConfig.TAG, "StartCore-VPN: one or more native components did not confirm shutdown")
+                    }
+                    .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: core shutdown failed", it) }
+            }
 
             if (isForced) {
                 closeVpnInterface()

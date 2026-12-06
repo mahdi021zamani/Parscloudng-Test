@@ -8,3 +8,6 @@
 	path = aether
 	url = https://github.com/patterniha/Aether.git
 	branch = main
+[submodule "V2rayNG/lantern/radiance"]
+	path = V2rayNG/lantern/radiance
+	url = https://github.com/getlantern/radiance.git

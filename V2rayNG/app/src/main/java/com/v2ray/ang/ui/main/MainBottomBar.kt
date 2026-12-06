@@ -45,14 +45,22 @@ fun MainBottomBar(
     isRunning: Boolean,
     isConnecting: Boolean,
     isDarkTheme: Boolean,
+    allowTestCurrentServer: Boolean = true,
     onAction: (MainAction) -> Unit
 ) {
+    val isActive = isRunning || isConnecting
     Box(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .clickable(onClick = { onAction(MainAction.TestCurrentServer) })
+                .then(
+                    if (allowTestCurrentServer) {
+                        Modifier.clickable(onClick = { onAction(MainAction.TestCurrentServer) })
+                    } else {
+                        Modifier
+                    }
+                )
                 .windowInsetsPadding(WindowInsets.navigationBars)
         ) {
             AppDivider()
@@ -95,15 +103,15 @@ fun MainBottomBar(
                 .padding(end = 24.dp)
                 .offset(y = (-28).dp)
                 .navigationBarsPadding(),
-            containerColor = if (isRunning) colorFabActive
+            containerColor = if (isActive) colorFabActive
             else if (isDarkTheme) colorFabInactiveDark
             else colorFabInactiveLight
         ) {
             Icon(
-                painter = if (isRunning) painterResource(R.drawable.ic_stop_24dp)
+                painter = if (isActive) painterResource(R.drawable.ic_stop_24dp)
                 else painterResource(R.drawable.ic_play_24dp),
                 contentDescription = stringResource(
-                    if (isRunning) R.string.acc_stop else R.string.acc_start
+                    if (isActive) R.string.acc_stop else R.string.acc_start
                 ),
                 tint = Color.White,
                 modifier = Modifier.size(24.dp)

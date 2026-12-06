@@ -19,12 +19,16 @@ import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.service.CoreProxyOnlyService
 import com.v2ray.ang.service.CoreRootService
 import com.v2ray.ang.service.CoreVpnService
+import com.v2ray.ang.service.lantern.VpnEngineMode
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 
 object LauncherManager {
 
     fun startServiceFromToggle(context: Context): Boolean {
+        if (MmkvManager.getSelectedVpnEngineMode() == VpnEngineMode.LANTERN.wireValue) {
+            return startLanternService(context) != null
+        }
         if (MmkvManager.getSelectServer().isNullOrEmpty()) {
             context.toast(R.string.app_tile_first_use)
             return false
@@ -42,6 +46,10 @@ object LauncherManager {
     fun startService(context: Context, guid: String? = null): Long? {
         LogUtil.i(AppConfig.TAG, "LauncherManager: startService from ${context::class.java.simpleName}")
 
+        if (guid == null && MmkvManager.getSelectedVpnEngineMode() == VpnEngineMode.LANTERN.wireValue) {
+            return startLanternService(context)
+        }
+
         if (guid != null) {
             MmkvManager.setSelectServer(guid)
         }
@@ -52,6 +60,56 @@ object LauncherManager {
             LogUtil.e(AppConfig.TAG, "LauncherManager: ${e.message}", e)
             context.toast(e.message ?: e.javaClass.simpleName)
             return null
+        }
+    }
+
+    /**
+     * Starts Lantern as an independent VPN engine; it does not require a
+     * selected V2Ray/Aether profile and never enters root or proxy-only mode.
+     */
+    fun startLanternService(context: Context): Long? {
+        LogUtil.i(AppConfig.TAG, "LauncherManager: start Lantern VPN service")
+        return try {
+            if (!SubscriptionLicenseRepository.hasActiveLocalLicense()) {
+                error(context.getString(R.string.simple_license_required))
+            }
+            if (!SettingsManager.isVpnMode()) {
+                error("Lantern requires VPN mode")
+            }
+            if (SettingsManager.isRootMode()) {
+                error("Lantern is not available in root mode")
+            }
+
+            context.toast(R.string.toast_services_start)
+            val intent = Intent(context.applicationContext, CoreVpnService::class.java)
+            val mode = VpnEngineMode.LANTERN
+            val sessionId = MmkvManager.beginServiceSession(
+                engineMode = mode.wireValue,
+                updatePreferredMode = true,
+            )
+            intent.putExtra(ServiceSessionContract.EXTRA_INTERNAL_START, true)
+            intent.putExtra(ServiceSessionContract.EXTRA_SESSION_ID, sessionId)
+            intent.putExtra(ServiceSessionContract.EXTRA_ENGINE_MODE, mode.wireValue)
+
+            try {
+                ContextCompat.startForegroundService(context, intent)
+                sessionId
+            } catch (error: SecurityException) {
+                MmkvManager.retireServiceSession(sessionId)
+                throw IllegalStateException(error.message ?: error.javaClass.simpleName, error)
+            } catch (error: RuntimeException) {
+                MmkvManager.retireServiceSession(sessionId)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    error.javaClass.name == "android.app.ForegroundServiceStartNotAllowedException"
+                ) {
+                    throw IllegalStateException(error.message ?: error.javaClass.simpleName, error)
+                }
+                throw error
+            }
+        } catch (error: Exception) {
+            LogUtil.e(AppConfig.TAG, "LauncherManager: Lantern start failed: ${error.message}", error)
+            context.toast(error.message ?: error.javaClass.simpleName)
+            null
         }
     }
 
@@ -149,9 +207,14 @@ object LauncherManager {
             Intent(context.applicationContext, CoreProxyOnlyService::class.java)
         }
 
-        val sessionId = MmkvManager.beginServiceSession()
+        val standardEngineMode = VpnEngineMode.STANDARD_CORE
+        val sessionId = MmkvManager.beginServiceSession(
+            engineMode = standardEngineMode.wireValue,
+            updatePreferredMode = true,
+        )
         intent.putExtra(ServiceSessionContract.EXTRA_INTERNAL_START, true)
         intent.putExtra(ServiceSessionContract.EXTRA_SESSION_ID, sessionId)
+        intent.putExtra(ServiceSessionContract.EXTRA_ENGINE_MODE, standardEngineMode.wireValue)
 
         try {
             ContextCompat.startForegroundService(context, intent)

@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.v2ray.ang.service.lantern.VpnEngineMode
 
 class VpnServiceSessionGateTest {
 
@@ -373,6 +374,55 @@ class VpnServiceSessionGateTest {
         assertTrue(gate.hasRetiredOwnerSession { it == 5L })
         assertFalse(gate.hasRetiredOwnerSession { it == 7L })
         assertFalse(gate.hasRetiredOwnerSession { false })
+    }
+
+    @Test
+    fun queuedLanternModeSurvivesPromotionWithoutChangingExistingOwner() {
+        val gate = VpnServiceSessionGate()
+        assertEquals(
+            VpnServiceSessionGate.StartDecision.START_NOW,
+            gate.requestStart(user(5), alwaysOnEnabled = true),
+        )
+        gate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+
+        val lanternStart = user(7).copy(engineMode = VpnEngineMode.LANTERN)
+        assertEquals(
+            VpnServiceSessionGate.StartDecision.QUEUED,
+            gate.requestStart(lanternStart, alwaysOnEnabled = true),
+        )
+        assertEquals(VpnEngineMode.LANTERN, gate.pending?.engineMode)
+
+        val promoted = gate.finishTeardown()
+        assertEquals(7L, promoted?.sessionId)
+        assertEquals(VpnEngineMode.LANTERN, promoted?.engineMode)
+    }
+
+    @Test
+    fun rejectingLanternOwnerCanPromoteQueuedStandardSession() {
+        val gate = VpnServiceSessionGate()
+        gate.requestStart(user(5).copy(engineMode = VpnEngineMode.LANTERN), alwaysOnEnabled = true)
+        gate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+        gate.requestStart(user(7), alwaysOnEnabled = true)
+
+        val promoted = gate.finishTeardown()
+        assertEquals(7L, promoted?.sessionId)
+        assertEquals(VpnEngineMode.STANDARD_CORE, promoted?.engineMode)
+    }
+
+    @Test
+    fun systemRecoveryRetainsTheModeResolvedForTheRecoveredSession() {
+        val gate = VpnServiceSessionGate()
+        gate.requestStart(user(5).copy(engineMode = VpnEngineMode.LANTERN), alwaysOnEnabled = true)
+        gate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+
+        val recovery = system(6).copy(engineMode = VpnEngineMode.LANTERN)
+        assertEquals(
+            VpnServiceSessionGate.StartDecision.QUEUED,
+            gate.requestStart(recovery, alwaysOnEnabled = true),
+        )
+        val promoted = gate.finishTeardown()
+        assertEquals(5L, promoted?.recoversSession)
+        assertEquals(VpnEngineMode.LANTERN, promoted?.engineMode)
     }
 
     private fun user(id: Long) = VpnServiceSessionGate.Start(
