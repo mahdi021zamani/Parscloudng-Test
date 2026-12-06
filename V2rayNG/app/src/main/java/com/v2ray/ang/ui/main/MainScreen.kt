@@ -24,10 +24,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.service.lantern.VpnEngineMode
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.QRCodeDialog
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -184,19 +184,25 @@ fun MainScreen(
                     isRunning = isRunning,
                     isConnecting = uiState.status == MainStatus.Connecting,
                     isDarkTheme = isDarkTheme,
+                    allowTestCurrentServer = uiState.engineMode == VpnEngineMode.STANDARD_CORE,
                     onAction = onAction
                 )
             },
             floatingActionButton = {},
         ) { innerPadding ->
-            val layoutDirection = LocalLayoutDirection.current
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                MainEngineModeTabs(
+                    selectedMode = uiState.engineMode,
+                    onSelect = { mode -> onAction(MainAction.SelectEngineMode(mode)) },
+                )
 
-            if (groups.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
+                if (uiState.engineMode == VpnEngineMode.LANTERN) {
+                    LanternModePanel()
+                } else if (groups.isNotEmpty()) {
                     if (groups.size > 1) {
                         GroupTabBar(
                             groups = groups,
