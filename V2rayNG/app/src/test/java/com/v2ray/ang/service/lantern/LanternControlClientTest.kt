@@ -22,7 +22,7 @@ class LanternControlClientTest {
                 val received = executor.submit<String> {
                     server.accept().use { socket ->
                         val line = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8).readLine()
-                        socket.getOutputStream().write("""{"ok":true,"status":"ready"}\n""".toByteArray())
+                        socket.getOutputStream().write("{\"ok\":true,\"status\":\"ready\"}\n".toByteArray())
                         line
                     }
                 }
@@ -49,7 +49,7 @@ class LanternControlClientTest {
                 val received = executor.submit<String> {
                     server.accept().use { socket ->
                         val line = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8).readLine()
-                        socket.getOutputStream().write("""{"ok":true,"status":"connected"}\n""".toByteArray())
+                        socket.getOutputStream().write("{\"ok\":true,\"status\":\"connected\"}\n".toByteArray())
                         line
                     }
                 }
