@@ -905,22 +905,41 @@ class CoreVpnService : VpnService(), ServiceControl {
         stopSubscriptionMonitor()
         unlockStart()
         isRunning = false
+        isConnecting = false
 
         val tunnel = tun2SocksService
         tun2SocksService = null
+        val lantern = if (activeEngineMode == VpnEngineMode.LANTERN) lanternSessionController else null
 
-        // HEV's JNI stop joins its native worker thread. Run it off the service
-        // main thread, then await Aether and Xray before releasing the TUN descriptor.
+        // HEV and Xray/Aether belong only to STANDARD_CORE. Lantern has its
+        // own sidecar owner and must exit before its handoff channel or TUN
+        // descriptors can be released.
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { tunnel?.stopTun2Socks() }
                 .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: HEV shutdown failed", it) }
             runCatching { RootLanSharing.stopClientSharing(this@CoreVpnService) }
                 .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: LAN sharing shutdown failed", it) }
-            runCatching { CoreServiceManager.stopCoreLoopAndAwait(notifyUi = false) }
-                .onSuccess { stopped ->
-                    if (!stopped) LogUtil.w(AppConfig.TAG, "StartCore-VPN: one or more native components did not confirm shutdown")
+
+            if (activeEngineMode == VpnEngineMode.LANTERN) {
+                if (lantern != null) {
+                    var shutdown = lantern.stop()
+                    while (shutdown != null && !shutdown.resourcesClosed) {
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "StartCore-VPN: Lantern sidecar has not confirmed exit; keeping TUN resources open",
+                        )
+                        delay(1_000L)
+                        shutdown = lantern.stop()
+                    }
+                    if (lanternSessionController === lantern) lanternSessionController = null
                 }
-                .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: core shutdown failed", it) }
+            } else {
+                runCatching { CoreServiceManager.stopCoreLoopAndAwait(notifyUi = false) }
+                    .onSuccess { stopped ->
+                        if (!stopped) LogUtil.w(AppConfig.TAG, "StartCore-VPN: one or more native components did not confirm shutdown")
+                    }
+                    .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-VPN: core shutdown failed", it) }
+            }
 
             if (isForced) {
                 closeVpnInterface()
