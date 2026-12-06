@@ -84,6 +84,32 @@ class LanternTunBuilderPlanTest {
         assertEquals(listOf(LanternTunBuilderPlan.DEFAULT_RADIANCE_DNS_SERVER), plan.dnsServers)
     }
 
+
+    @Test
+    fun bypassLanUsesPublicRoutesAndKeepsRadianceDnsReachable() {
+        val plan = LanternTunBuilderPlan.from(
+            request(routes4 = listOf(LanternTunRequestParser.Prefix("0.0.0.0", 0)), dns = emptyList()),
+            35,
+            bypassLan = true,
+        )
+        assertTrue(plan.routes.contains(LanternTunRequestParser.Prefix("0.0.0.0", 5)))
+        assertTrue(plan.routes.contains(LanternTunRequestParser.Prefix("172.19.0.2", 32)))
+        assertTrue(!plan.routes.contains(LanternTunRequestParser.Prefix("10.0.0.0", 8)))
+        assertTrue(!plan.routes.contains(LanternTunRequestParser.Prefix("172.16.0.0", 12)))
+        assertTrue(!plan.routes.contains(LanternTunRequestParser.Prefix("0.0.0.0", 0)))
+    }
+
+    @Test
+    fun legacyBypassLanIntersectsEngineRouteRangesWithPublicRoutes() {
+        val plan = LanternTunBuilderPlan.from(
+            request(routeRanges4 = listOf(LanternTunRequestParser.Prefix("0.0.0.0", 0)), dns = emptyList()),
+            32,
+            bypassLan = true,
+        )
+        assertTrue(plan.routes.contains(LanternTunRequestParser.Prefix("172.19.0.2", 32)))
+        assertTrue(!plan.routes.contains(LanternTunRequestParser.Prefix("192.168.0.0", 16)))
+    }
+
     @Test
     fun autoRouteFalseInstallsNoRoutesOrDns() {
         val plan = LanternTunBuilderPlan.from(request(autoRoute = false), 35)
