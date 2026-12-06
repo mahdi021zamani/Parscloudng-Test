@@ -2,6 +2,7 @@ package com.v2ray.ang.service.lantern
 
 import com.google.gson.Gson
 import com.google.gson.JsonElement
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -85,14 +86,22 @@ internal class LanternControlClient(
     }
 
     private fun readBoundedLine(socket: Socket, maxBytes: Int): String {
-        val output = StringBuilder()
+        val output = ByteArrayOutputStream(minOf(maxBytes, 4096))
         val input = socket.getInputStream()
-        while (output.length < maxBytes) {
+        while (output.size() < maxBytes) {
             val value = input.read()
             if (value < 0) throw IOException("sidecar closed before completing control response")
-            if (value == '\n'.code) return output.toString()
+            if (value == '\n'.code) {
+                return try {
+                    StandardCharsets.UTF_8.newDecoder()
+                        .decode(java.nio.ByteBuffer.wrap(output.toByteArray()))
+                        .toString()
+                } catch (error: Exception) {
+                    throw IOException("sidecar control response is not valid UTF-8", error)
+                }
+            }
             if (value == '\r'.code) throw IOException("CR is not allowed in control responses")
-            output.append(value.toChar())
+            output.write(value)
         }
         throw IOException("sidecar control response exceeds size limit")
     }
