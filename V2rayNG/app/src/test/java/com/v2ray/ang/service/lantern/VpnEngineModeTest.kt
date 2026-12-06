@@ -17,9 +17,9 @@ class VpnEngineModeTest {
     }
 
     @Test
-    fun onlyStandardModeUsesTheExistingRuntimeUntilLanternIsIntegrated() {
+    fun bothModesHaveDedicatedRuntimeImplementations() {
         assertEquals(true, VpnEngineMode.STANDARD_CORE.hasRuntimeImplementation)
-        assertEquals(false, VpnEngineMode.LANTERN.hasRuntimeImplementation)
+        assertEquals(true, VpnEngineMode.LANTERN.hasRuntimeImplementation)
     }
 
     @Test
