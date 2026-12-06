@@ -14,6 +14,7 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.service.lantern.VpnEngineMode
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
@@ -60,7 +61,10 @@ class MainViewModel(
             selectedGroupId = dataSource.getSelectedSubscriptionId(),
             selectedGuid = dataSource.getSelectServer(),
             confirmRemove = dataSource.getConfirmRemove(),
-            doubleColumnDisplay = dataSource.getDoubleColumnDisplay()
+            doubleColumnDisplay = dataSource.getDoubleColumnDisplay(),
+            engineMode = runCatching {
+                VpnEngineMode.parse(MmkvManager.getSelectedVpnEngineMode())
+            }.getOrDefault(VpnEngineMode.STANDARD_CORE)
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -220,6 +224,7 @@ class MainViewModel(
             MainAction.SortByTestResults -> sortByTestResultsAsync()
             MainAction.UpdateSubscriptions -> importConfigViaSub()
             MainAction.ExportAll -> exportAllAsync()
+            is MainAction.SelectEngineMode -> selectEngineMode(action.mode)
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid)
@@ -254,6 +259,20 @@ class MainViewModel(
                 // Handled by Activity via its onAction lambda
             }
         }
+    }
+
+
+    private fun selectEngineMode(mode: VpnEngineMode) {
+        val current = uiState.value
+        if (current.engineMode == mode) return
+        if (current.isRunning || current.status == MainStatus.Connecting) {
+            toastError(R.string.engine_switch_requires_disconnect)
+            return
+        }
+        if (current.isTesting) cancelAllPing()
+
+        MmkvManager.setSelectedVpnEngineMode(mode.wireValue)
+        _uiState.update { it.copy(engineMode = mode) }
     }
 
     // ---------- Initialization ----------
