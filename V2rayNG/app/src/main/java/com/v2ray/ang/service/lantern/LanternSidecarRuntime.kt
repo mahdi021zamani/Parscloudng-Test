@@ -122,6 +122,7 @@ internal class LanternSidecarRuntime(
             stopFailedProcess(process)
             throw error
         }
+    }
 
     private fun consumeOutput(process: Process, portFuture: CompletableFuture<Int>) {
         try {
