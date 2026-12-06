@@ -221,6 +221,8 @@ internal class LanternSessionController(
         const val HANDOFF_THREAD_NAME = "PARSCLOUD-Lantern-TUN-handoff"
         val TERMINAL_HANDOFF_ERRORS = setOf(
             "STALE_SESSION",
+            "INVALID_TUN_OPTIONS",
+            "TUN_ESTABLISH_FAILED",
             "SOCKET_READ_FAILED",
             "FD_TRANSFER_FAILED",
         )
