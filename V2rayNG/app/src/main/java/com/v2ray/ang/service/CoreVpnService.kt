@@ -218,6 +218,7 @@ class CoreVpnService : VpnService(), ServiceControl {
             ""
         }
         stopSubscriptionMonitor()
+        isRunning = false
         isConnecting = false
         unregisterSubscriptionNetworkCallback()
         CoreServiceManager.unregisterServiceReceiver(this)
