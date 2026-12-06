@@ -586,11 +586,9 @@ class CoreVpnService : VpnService(), ServiceControl {
                 },
             ),
             onRejected = { rejected ->
-                LogUtil.w(
-                    AppConfig.TAG,
-                    "Lantern TUN handoff rejected: ${rejected.code}",
-                    rejected.cause,
-                )
+                val message = "Lantern TUN handoff rejected: ${rejected.code}"
+                rejected.cause?.let { LogUtil.w(AppConfig.TAG, message, it) }
+                    ?: LogUtil.w(AppConfig.TAG, message)
             },
             onTerminalHandoffFailure = { rejected ->
                 ContextCompat.getMainExecutor(this).execute {
@@ -599,11 +597,9 @@ class CoreVpnService : VpnService(), ServiceControl {
                         isStoppingLock.get() ||
                         MmkvManager.isServiceSessionRetired(request.sessionId)
                     ) return@execute
-                    LogUtil.e(
-                        AppConfig.TAG,
-                        "Lantern TUN handoff stopped: ${rejected.code}",
-                        rejected.cause,
-                    )
+                    val message = "Lantern TUN handoff stopped: ${rejected.code}"
+                    rejected.cause?.let { LogUtil.e(AppConfig.TAG, message, it) }
+                        ?: LogUtil.e(AppConfig.TAG, message)
                     MmkvManager.retireServiceSession(request.sessionId)
                     stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
                 }
