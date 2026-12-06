@@ -42,9 +42,9 @@ internal fun MainEngineModeTabs(
 }
 
 @Composable
-internal fun LanternModePanel() {
+internal fun LanternModePanel(modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Card(
