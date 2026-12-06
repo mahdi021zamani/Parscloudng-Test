@@ -50,7 +50,7 @@ internal data class LanternSidecarLaunchConfig(
 
     companion object {
         const val LOOPBACK_EPHEMERAL_CONTROL = "127.0.0.1:0"
-        const val LOOPBACK_SOCKS_ADDRESS = "127.0.0.1:1831"
+        const val LOOPBACK_SOCKS_ADDRESS = "127.0.0.1:14986"
         private val CONTROL_TOKEN_PATTERN = Regex("[A-Fa-f0-9]{32,128}")
 
         fun underFilesDirectory(
