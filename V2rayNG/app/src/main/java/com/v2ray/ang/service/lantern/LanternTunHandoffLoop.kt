@@ -86,9 +86,8 @@ internal class LanternTunHandoffLoop(
 
                 is LanternTunHandoffHandler.Result.Rejected -> {
                     onRejected(result)
-                    // Invalid options and a transient Builder failure reject
-                    // only this OPEN. A stale session or broken stream cannot
-                    // safely service another request on this connection.
+                    // The pinned Go relay closes this Unix connection after
+                    // any ERR reply, so no later OPEN can be served here.
                     if (result.code in TERMINAL_ERRORS) return
                 }
             }
