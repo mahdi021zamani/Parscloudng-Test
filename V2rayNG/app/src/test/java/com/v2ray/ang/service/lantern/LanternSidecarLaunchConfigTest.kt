@@ -20,7 +20,7 @@ class LanternSidecarLaunchConfigTest {
             listOf(
                 "--data-dir", "/data/user/0/com.parscloud.vpn/files/lantern-radiance/data",
                 "--log-dir", "/data/user/0/com.parscloud.vpn/files/lantern-radiance/logs",
-                "--socks-address", "127.0.0.1:1831",
+                "--socks-address", "127.0.0.1:14986",
                 "--control-socket", "127.0.0.1:0",
                 "--control-token", token,
                 "--locale", "fa-IR",
