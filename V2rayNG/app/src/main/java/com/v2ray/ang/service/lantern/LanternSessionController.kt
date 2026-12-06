@@ -128,7 +128,7 @@ internal class LanternSessionController(
                         ?: "Radiance did not confirm a connected Lantern tunnel",
                 )
             }
-            awaitLocalTunnelProxy()
+            awaitLocalTunnelProxy(isSessionCurrent)
             if (!isSessionCurrent() || stopping || activeSession !== session) {
                 throw IOException("Lantern start was superseded before connection completed")
             }
@@ -217,10 +217,13 @@ internal class LanternSessionController(
      * Match the reference app's final readiness probe. /connect can report
      * success before Radiance's loopback tunnel proxy has finished binding.
      */
-    private fun awaitLocalTunnelProxy() {
+    private fun awaitLocalTunnelProxy(isSessionCurrent: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TUNNEL_PROXY_READY_TIMEOUT_MILLIS)
         var lastFailure: IOException? = null
         while (System.nanoTime() < deadline) {
+            if (!isSessionCurrent() || stopping) {
+                throw IOException("Lantern session was stopped before the tunnel proxy became ready")
+            }
             try {
                 Socket().use { socket ->
                     socket.connect(
