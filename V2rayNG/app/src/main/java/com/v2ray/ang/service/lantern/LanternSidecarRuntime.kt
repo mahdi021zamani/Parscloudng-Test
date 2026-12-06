@@ -19,9 +19,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * TUN handoff loop first, then request the engine connection.
  */
 internal class LanternSidecarRuntime(
-    private val processFactory: (List<String>, File, Map<String, String>) -> Process = { command, workingDirectory, environment ->
+    private val processFactory: (List<String>, File, Map<String, String>) -> Process = { command, workingDirectory, environmentVariables ->
         ProcessBuilder(command).directory(workingDirectory).redirectErrorStream(true).apply {
-            environment().putAll(environment)
+            this.environment().putAll(environmentVariables)
         }.start()
     },
     private val handoffConnector: (File, Long) -> AndroidLanternHandoffConnection = { files, timeout ->
@@ -80,7 +80,7 @@ internal class LanternSidecarRuntime(
         )
         val portFuture = CompletableFuture<Int>()
         Thread(
-            { consumeOutput(process, portFuture) },
+            { consumeOutput(process, portFuture, token) },
             "Lantern-sidecar-output",
         ).apply {
             isDaemon = true
@@ -141,7 +141,7 @@ internal class LanternSidecarRuntime(
         }
     }
 
-    private fun consumeOutput(process: Process, portFuture: CompletableFuture<Int>) {
+    private fun consumeOutput(process: Process, portFuture: CompletableFuture<Int>, controlToken: String) {
         try {
             BufferedReader(InputStreamReader(process.inputStream, StandardCharsets.UTF_8)).use { reader ->
                 while (true) {
@@ -155,7 +155,7 @@ internal class LanternSidecarRuntime(
                             portFuture.completeExceptionally(IOException("sidecar published an invalid control port"))
                         }
                     }
-                    val safeLine = line.replace(config.controlToken, "[REDACTED]").take(500)
+                    val safeLine = line.replace(controlToken, "[REDACTED]").take(500)
                     runCatching { logLine(safeLine) }
                 }
             }
