@@ -218,19 +218,43 @@ class CoreVpnService : VpnService(), ServiceControl {
             ""
         }
         stopSubscriptionMonitor()
+        isConnecting = false
         unregisterSubscriptionNetworkCallback()
         CoreServiceManager.unregisterServiceReceiver(this)
         super.onDestroy()
         LogUtil.i(AppConfig.TAG, "StartCore-VPN: Service destroyed")
 
-        // A normal stop also sets isRunning=false before native shutdown finishes.
-        // The close helper is idempotent, so onDestroy can safely cover both normal and
-        // unexpected service destruction without racing the stop coroutine.
+        // A normal stop reaches onDestroy only after its engine owner has exited.
+        // If Android destroys the service unexpectedly, still reap the isolated
+        // sidecar before allowing its TUN descriptors to outlive the service.
         closeVpnInterface()
-
         unlockStart()
-        MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_STOP_SUCCESS, stopMessage, activeSessionId)
-        NotificationManager.cancelNotification()
+
+        val orphanedLantern = lanternSessionController
+        if (orphanedLantern != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                var shutdown = orphanedLantern.stop()
+                while (shutdown != null && !shutdown.resourcesClosed) {
+                    delay(1_000L)
+                    shutdown = orphanedLantern.stop()
+                }
+                if (lanternSessionController === orphanedLantern) {
+                    lanternSessionController = null
+                }
+                ContextCompat.getMainExecutor(this@CoreVpnService).execute {
+                    MessageHelper.sendMsg2UI(
+                        this@CoreVpnService,
+                        AppConfig.MSG_STATE_STOP_SUCCESS,
+                        stopMessage,
+                        activeSessionId,
+                    )
+                    NotificationManager.cancelNotification()
+                }
+            }
+        } else {
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_STOP_SUCCESS, stopMessage, activeSessionId)
+            NotificationManager.cancelNotification()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
