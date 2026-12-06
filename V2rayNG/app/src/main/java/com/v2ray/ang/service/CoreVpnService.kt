@@ -37,10 +37,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicBoolean
 import com.v2ray.ang.service.lantern.VpnEngineMode
 import com.v2ray.ang.service.lantern.VpnEngineModeResolver
+import com.v2ray.ang.service.lantern.AndroidLanternTunFactory
+import com.v2ray.ang.service.lantern.LanternLocaleResolver
+import com.v2ray.ang.service.lantern.LanternSessionController
+import com.v2ray.ang.service.lantern.LanternSidecarRuntime
 
 @SuppressLint("VpnServicePolicy")
 class CoreVpnService : VpnService(), ServiceControl {
@@ -50,6 +55,8 @@ class CoreVpnService : VpnService(), ServiceControl {
 
     private lateinit var mInterface: ParcelFileDescriptor
     @Volatile private var isRunning = false
+    @Volatile private var isConnecting = false
+    @Volatile private var lanternSessionController: LanternSessionController? = null
     private var tun2SocksService: Tun2SocksControl? = null
     private val isStartingLock = AtomicBoolean(false)
     private val isStoppingLock = AtomicBoolean(false)
@@ -401,6 +408,10 @@ class CoreVpnService : VpnService(), ServiceControl {
             }
             return
         }
+        if (request.engineMode == VpnEngineMode.LANTERN) {
+            startLanternSession(request)
+            return
+        }
         if (!request.engineMode.hasRuntimeImplementation) {
             LogUtil.e(
                 AppConfig.TAG,
@@ -456,6 +467,12 @@ class CoreVpnService : VpnService(), ServiceControl {
 
     override val serviceSessionId: Long
         get() = activeSessionId
+
+    override val isServiceRunning: Boolean
+        get() = activeEngineMode == VpnEngineMode.LANTERN && isRunning
+
+    override val isServiceConnecting: Boolean
+        get() = activeEngineMode == VpnEngineMode.LANTERN && isConnecting
 
     override fun getService(): Service {
         return this
