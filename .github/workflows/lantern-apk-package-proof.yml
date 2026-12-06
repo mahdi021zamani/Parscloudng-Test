@@ -158,7 +158,9 @@ jobs:
           found_x86_64=0
           for apk in "${apks[@]}"; do
             listing="$(unzip -Z1 "$apk")"
-            if grep -q '^lib/arm64-v8a/liblantern.so
+            if grep -q '^lib/arm64-v8a/liblantern.so$' <<< "$listing" && grep -q '^lib/arm64-v8a/libc++_shared.so$' <<< "$listing"; then found_arm64=1; fi
+            if grep -q '^lib/armeabi-v7a/liblantern.so$' <<< "$listing" && grep -q '^lib/armeabi-v7a/libc++_shared.so$' <<< "$listing"; then found_armv7=1; fi
+            if grep -q '^lib/x86_64/liblantern.so$' <<< "$listing" && grep -q '^lib/x86_64/libc++_shared.so$' <<< "$listing"; then found_x86_64=1; fi
           done
           test "$found_arm64" = "1"
           test "$found_armv7" = "1"
