@@ -1,6 +1,8 @@
 package com.v2ray.ang.service.lantern
 
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -126,6 +128,7 @@ internal class LanternSessionController(
                         ?: "Radiance did not confirm a connected Lantern tunnel",
                 )
             }
+            awaitLocalTunnelProxy()
             if (!isSessionCurrent() || stopping || activeSession !== session) {
                 throw IOException("Lantern start was superseded before connection completed")
             }
@@ -209,6 +212,31 @@ internal class LanternSessionController(
         }
     }
 
+
+    /**
+     * Match the reference app's final readiness probe. /connect can report
+     * success before Radiance's loopback tunnel proxy has finished binding.
+     */
+    private fun awaitLocalTunnelProxy() {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TUNNEL_PROXY_READY_TIMEOUT_MILLIS)
+        var lastFailure: IOException? = null
+        while (System.nanoTime() < deadline) {
+            try {
+                Socket().use { socket ->
+                    socket.connect(
+                        InetSocketAddress(LOOPBACK_HOST, TUNNEL_PROXY_PORT),
+                        TUNNEL_PROXY_PROBE_TIMEOUT_MILLIS,
+                    )
+                }
+                return
+            } catch (error: IOException) {
+                lastFailure = error
+            }
+            Thread.sleep(TUNNEL_PROXY_RETRY_DELAY_MILLIS)
+        }
+        throw IOException("Radiance connected but its loopback tunnel proxy did not open", lastFailure)
+    }
+
     fun isActive(): Boolean = activeSession != null && !stopping
 
     private companion object {
@@ -216,6 +244,11 @@ internal class LanternSessionController(
         const val RADIANCE_INIT_WAIT_MILLIS = 20_000L
         const val RADIANCE_INIT_RETRY_DELAY_MILLIS = 100L
         const val RADIANCE_NOT_INITIALIZED = "Radiance is not initialized"
+        const val LOOPBACK_HOST = "127.0.0.1"
+        const val TUNNEL_PROXY_PORT = 14986
+        const val TUNNEL_PROXY_PROBE_TIMEOUT_MILLIS = 350
+        const val TUNNEL_PROXY_RETRY_DELAY_MILLIS = 150L
+        const val TUNNEL_PROXY_READY_TIMEOUT_MILLIS = 10_000L
         const val HANDOFF_JOIN_TIMEOUT_MILLIS = 2_000L
         const val START_COMPLETION_JOIN_TIMEOUT_MILLIS = 5_000L
         const val HANDOFF_THREAD_NAME = "PARSCLOUD-Lantern-TUN-handoff"
