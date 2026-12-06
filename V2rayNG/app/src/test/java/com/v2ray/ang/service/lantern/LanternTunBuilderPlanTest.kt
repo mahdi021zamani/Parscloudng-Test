@@ -77,6 +77,13 @@ class LanternTunBuilderPlanTest {
         )
     }
 
+
+    @Test
+    fun radianceDefaultDnsIsAddedWhenEngineProvidesNoResolver() {
+        val plan = LanternTunBuilderPlan.from(request(dns = emptyList()), 35)
+        assertEquals(listOf(LanternTunBuilderPlan.DEFAULT_RADIANCE_DNS_SERVER), plan.dnsServers)
+    }
+
     @Test
     fun autoRouteFalseInstallsNoRoutesOrDns() {
         val plan = LanternTunBuilderPlan.from(request(autoRoute = false), 35)
