@@ -8,6 +8,14 @@ interface ServiceControl {
     val serviceSessionId: Long
         get() = 0L
 
+    /** True when a non-Xray engine owns a fully connected VPN session. */
+    val isServiceRunning: Boolean
+        get() = false
+
+    /** True while a non-Xray VPN engine is still establishing its session. */
+    val isServiceConnecting: Boolean
+        get() = false
+
     /**
      * Gets the service instance.
      * @return The service instance.
