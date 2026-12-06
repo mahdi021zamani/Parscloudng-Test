@@ -54,6 +54,7 @@ internal class LanternSessionController(
         startThread = Thread.currentThread()
         val session: LanternSidecarRuntime.Session
         try {
+            if (!isSessionCurrent()) throw IOException("Lantern session was retired before startup")
             synchronized(lifecycleLock) {
                 check(activeSession == null) { "Lantern session is already allocated" }
                 stopping = false
@@ -62,6 +63,10 @@ internal class LanternSessionController(
                     nativeLibraryDirectory = nativeLibraryDirectory,
                     locale = locale,
                 )
+                if (!isSessionCurrent()) {
+                    session.resources.shutdown()
+                    throw IOException("Lantern session was retired during sidecar startup")
+                }
                 activeSession = session
 
                 val handler = LanternTunHandoffHandler(tunFactory)
@@ -111,6 +116,9 @@ internal class LanternSessionController(
                 }
             }
 
+            if (!isSessionCurrent() || stopping || activeSession !== session) {
+                throw IOException("Lantern session was retired before engine connect")
+            }
             val response = session.control.connect(connectTimeoutSeconds)
             if (!response.ok || !response.status.equals("connected", ignoreCase = true)) {
                 throw IOException(
@@ -158,8 +166,14 @@ internal class LanternSessionController(
                 }
             }
             if (Thread.currentThread() !== startThread) {
-                runCatching {
-                    startFinished?.await(START_COMPLETION_JOIN_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+                val startCompleted = runCatching {
+                    startFinished?.await(START_COMPLETION_JOIN_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS) ?: true
+                }.getOrDefault(false)
+                if (!startCompleted) {
+                    return result.copy(
+                        resourcesClosed = false,
+                        failures = result.failures + IOException("Lantern connect worker did not stop after sidecar exit"),
+                    )
                 }
             }
             synchronized(lifecycleLock) {
