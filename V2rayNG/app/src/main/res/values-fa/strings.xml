@@ -591,4 +591,11 @@
     <string name="simple_subtab_irancell">irancell</string>
     <string name="simple_always_on_remains_enabled">VPN قطع شد، اما گزینهٔ Always-on در تنظیمات اندروید همچنان روشن است.</string>
     <string name="simple_always_on_lockdown_notice">VPN قطع شد. گزینهٔ Always-on همچنان روشن است و Lockdown ترافیک خارج از VPN را مسدود نگه می‌دارد.</string>
+    <string name="engine_mode_servers">V2Ray / WireGuard</string>
+    <string name="engine_mode_lantern">لنترن</string>
+    <string name="lantern_panel_title">اتصال لنترن</string>
+    <string name="lantern_panel_description">از شبکهٔ مستقل لنترن استفاده کنید. لنترن موتور اتصال جداگانه‌ای دارد و جایگزین کانفیگ‌های V2Ray یا WireGuard شما نمی‌شود.</string>
+    <string name="lantern_panel_profile_not_required">برای اتصال لنترن نیازی به واردکردن کانفیگ سرور نیست. برای شروع، دکمهٔ اتصال را بزنید.</string>
+    <string name="lantern_requires_vpn_mode">برای استفاده از لنترن، حالت VPN را فعال و حالت روت یا پروکسی را در تنظیمات غیرفعال کنید.</string>
+    <string name="engine_switch_requires_disconnect">برای تغییر حالت اتصال، ابتدا VPN فعلی را قطع کنید.</string>
 </resources>
