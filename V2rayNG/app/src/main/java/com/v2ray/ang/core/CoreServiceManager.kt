@@ -96,7 +96,10 @@ object CoreServiceManager {
 
     fun reportCurrentStateToUi() {
         val service = getService() ?: return
+        val serviceState = serviceControl?.get()
         val state = when {
+            serviceState?.isServiceConnecting == true -> AppConfig.MSG_STATE_CONNECTING
+            serviceState?.isServiceRunning == true -> AppConfig.MSG_STATE_RUNNING
             !isRunning() -> AppConfig.MSG_STATE_NOT_RUNNING
             aetherWarmUpJob?.isActive == true -> AppConfig.MSG_STATE_CONNECTING
             else -> AppConfig.MSG_STATE_RUNNING
@@ -659,16 +662,15 @@ object CoreServiceManager {
             val serviceControl = serviceControl?.get() ?: return
             when (intent?.getIntExtra("key", 0)) {
                 AppConfig.MSG_REGISTER_CLIENT -> {
-                    if (isRunning()) {
-                        val state = if (aetherWarmUpJob?.isActive == true) {
-                            AppConfig.MSG_STATE_CONNECTING
-                        } else {
-                            AppConfig.MSG_STATE_RUNNING
-                        }
-                        sendSessionStatus(serviceControl.getService(), state, "")
-                    } else {
-                        sendSessionStatus(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
+                    val serviceState = serviceControl
+                    val state = when {
+                        serviceState.isServiceConnecting -> AppConfig.MSG_STATE_CONNECTING
+                        serviceState.isServiceRunning -> AppConfig.MSG_STATE_RUNNING
+                        isRunning() && aetherWarmUpJob?.isActive == true -> AppConfig.MSG_STATE_CONNECTING
+                        isRunning() -> AppConfig.MSG_STATE_RUNNING
+                        else -> AppConfig.MSG_STATE_NOT_RUNNING
                     }
+                    sendSessionStatus(serviceControl.getService(), state, "")
                 }
 
                 AppConfig.MSG_UNREGISTER_CLIENT -> {
