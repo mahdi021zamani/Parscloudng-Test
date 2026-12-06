@@ -12,7 +12,7 @@ enum class VpnEngineMode(val wireValue: String) {
 
     /** Both modes now have separate, mutually exclusive service lifecycles. */
     val hasRuntimeImplementation: Boolean
-        get() = true
+        get() = this == STANDARD_CORE || this == LANTERN
 
     companion object {
         /**
