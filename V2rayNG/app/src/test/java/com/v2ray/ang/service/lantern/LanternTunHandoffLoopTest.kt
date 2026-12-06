@@ -88,6 +88,23 @@ class LanternTunHandoffLoopTest {
         assertEquals(2, tun.closeCount)
     }
 
+
+    @Test
+    fun lateTransferredTunIsClosedAndRetainedForRetryAfterOwnerShutdown() {
+        val owner = LanternTunHandleOwner()
+        owner.close()
+        val lateTun = FakeTun(46).apply { failFirstClose = true }
+
+        val firstCloseFailure = owner.replace(lateTun)
+        assertNotNull(firstCloseFailure)
+        assertFalse(lateTun.closed)
+
+        owner.close()
+        assertTrue(lateTun.closed)
+        assertEquals(2, lateTun.closeCount)
+        assertFalse(owner.hasHandle())
+    }
+
     @Test
     fun ownerCanBeClosedWhenNoTunWasEverTransferred() {
         val owner = LanternTunHandleOwner()
