@@ -126,7 +126,13 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             mkdir -p "V2rayNG/app/libs/$abi"
             install -m 755 "MSN-GUARD/app/src/main/jniLibs/$abi/liblantern.so" "V2rayNG/app/libs/$abi/liblantern.so"
-            install -m 644 "MSN-GUARD/app/src/main/jniLibs/$abi/libc++_shared.so" "V2rayNG/app/libs/$abi/libc++_shared.so"
+            # Prefer the PARSCLOUD NDK 30 C++ runtime when native dependencies
+            # already staged one; the sidecar's NDK 26 runtime is fallback only.
+            if [[ ! -s "V2rayNG/app/libs/$abi/libc++_shared.so" ]]; then
+              install -m 644 "MSN-GUARD/app/src/main/jniLibs/$abi/libc++_shared.so" "V2rayNG/app/libs/$abi/libc++_shared.so"
+            else
+              echo "Keeping existing PARSCLOUD libc++ runtime for $abi"
+            fi
           done
           for abi in arm64-v8a armeabi-v7a x86_64; do
             test -x "V2rayNG/app/libs/$abi/liblantern.so"
@@ -152,9 +158,99 @@ jobs:
           found_x86_64=0
           for apk in "${apks[@]}"; do
             listing="$(unzip -Z1 "$apk")"
-            if grep -q '^lib/arm64-v8a/liblantern.so$' <<< "$listing"; then found_arm64=1; fi
-            if grep -q '^lib/armeabi-v7a/liblantern.so$' <<< "$listing"; then found_armv7=1; fi
-            if grep -q '^lib/x86_64/liblantern.so$' <<< "$listing"; then found_x86_64=1; fi
+            if grep -q '^lib/arm64-v8a/liblantern.so
+          done
+          test "$found_arm64" = "1"
+          test "$found_armv7" = "1"
+          test "$found_x86_64" = "1"
+          echo "Lantern sidecar packaged for arm64-v8a, armeabi-v7a and x86_64."
+
+      - name: Upload isolated Lantern package-proof APKs
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PARSCLOUD-Lantern-Package-Proof-FDroid-Debug
+          path: V2rayNG/app/build/outputs/apk/fdroid/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+ <<< "$listing" && grep -q '^lib/arm64-v8a/libc++_shared.so
+          done
+          test "$found_arm64" = "1"
+          test "$found_armv7" = "1"
+          test "$found_x86_64" = "1"
+          echo "Lantern sidecar packaged for arm64-v8a, armeabi-v7a and x86_64."
+
+      - name: Upload isolated Lantern package-proof APKs
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PARSCLOUD-Lantern-Package-Proof-FDroid-Debug
+          path: V2rayNG/app/build/outputs/apk/fdroid/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+ <<< "$listing"; then found_arm64=1; fi
+            if grep -q '^lib/armeabi-v7a/liblantern.so
+          done
+          test "$found_arm64" = "1"
+          test "$found_armv7" = "1"
+          test "$found_x86_64" = "1"
+          echo "Lantern sidecar packaged for arm64-v8a, armeabi-v7a and x86_64."
+
+      - name: Upload isolated Lantern package-proof APKs
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PARSCLOUD-Lantern-Package-Proof-FDroid-Debug
+          path: V2rayNG/app/build/outputs/apk/fdroid/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+ <<< "$listing" && grep -q '^lib/armeabi-v7a/libc++_shared.so
+          done
+          test "$found_arm64" = "1"
+          test "$found_armv7" = "1"
+          test "$found_x86_64" = "1"
+          echo "Lantern sidecar packaged for arm64-v8a, armeabi-v7a and x86_64."
+
+      - name: Upload isolated Lantern package-proof APKs
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PARSCLOUD-Lantern-Package-Proof-FDroid-Debug
+          path: V2rayNG/app/build/outputs/apk/fdroid/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+ <<< "$listing"; then found_armv7=1; fi
+            if grep -q '^lib/x86_64/liblantern.so
+          done
+          test "$found_arm64" = "1"
+          test "$found_armv7" = "1"
+          test "$found_x86_64" = "1"
+          echo "Lantern sidecar packaged for arm64-v8a, armeabi-v7a and x86_64."
+
+      - name: Upload isolated Lantern package-proof APKs
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PARSCLOUD-Lantern-Package-Proof-FDroid-Debug
+          path: V2rayNG/app/build/outputs/apk/fdroid/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+ <<< "$listing" && grep -q '^lib/x86_64/libc++_shared.so
+          done
+          test "$found_arm64" = "1"
+          test "$found_armv7" = "1"
+          test "$found_x86_64" = "1"
+          echo "Lantern sidecar packaged for arm64-v8a, armeabi-v7a and x86_64."
+
+      - name: Upload isolated Lantern package-proof APKs
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: PARSCLOUD-Lantern-Package-Proof-FDroid-Debug
+          path: V2rayNG/app/build/outputs/apk/fdroid/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+ <<< "$listing"; then found_x86_64=1; fi
           done
           test "$found_arm64" = "1"
           test "$found_armv7" = "1"
