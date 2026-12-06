@@ -62,7 +62,7 @@ class MainActivity : HelperBaseComponentActivity() {
 
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) startV2Ray()
+            if (it.resultCode == RESULT_OK) startSelectedEngine()
         }
 
     private val profileEditorLauncher =
@@ -162,7 +162,8 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun handleFabAction() {
-        if (mainViewModel.uiState.value.isRunning) {
+        val state = mainViewModel.uiState.value
+        if (state.isRunning || state.status == MainStatus.Connecting) {
             LauncherManager.stopService(this)
         } else {
             requestServiceStart()
@@ -170,16 +171,37 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun requestServiceStart() {
+        val engineMode = selectedEngineMode()
+        if (engineMode == VpnEngineMode.LANTERN &&
+            (!SettingsManager.isVpnMode() || SettingsManager.isRootMode())
+        ) {
+            toastError(R.string.lantern_requires_vpn_mode)
+            return
+        }
         if (!SettingsManager.isVpnMode()) {
-            startV2Ray()
+            startSelectedEngine()
             return
         }
         val intent = VpnService.prepare(this)
-        if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
+        if (intent == null) startSelectedEngine() else requestVpnPermission.launch(intent)
+    }
+
+    private fun selectedEngineMode(): VpnEngineMode =
+        runCatching { VpnEngineMode.parse(MmkvManager.getSelectedVpnEngineMode()) }
+            .getOrDefault(VpnEngineMode.STANDARD_CORE)
+
+    private fun startSelectedEngine() {
+        if (selectedEngineMode() == VpnEngineMode.LANTERN) {
+            LauncherManager.startLanternService(this)
+        } else {
+            startV2Ray()
+        }
     }
 
     private fun handleLayoutTestClick() {
-        if (mainViewModel.uiState.value.isRunning) {
+        if (selectedEngineMode() == VpnEngineMode.STANDARD_CORE &&
+            mainViewModel.uiState.value.isRunning
+        ) {
             mainViewModel.testCurrentServerRealPing()
         }
     }
