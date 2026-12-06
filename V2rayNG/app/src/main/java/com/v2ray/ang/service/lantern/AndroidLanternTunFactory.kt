@@ -20,6 +20,8 @@ internal data class LanternTunBuilderPlan(
     val excludedRoutes: List<LanternTunRequestParser.Prefix>,
 ) {
     companion object {
+        const val DEFAULT_RADIANCE_DNS_SERVER = "172.19.0.2"
+
         fun from(request: LanternTunRequestParser.Request, sdkInt: Int): LanternTunBuilderPlan {
             val addresses = request.inet4 + request.inet6
             if (!request.autoRoute) {
@@ -61,7 +63,10 @@ internal data class LanternTunBuilderPlan(
 
             return LanternTunBuilderPlan(
                 addresses = addresses,
-                dnsServers = request.dnsServers,
+                // Radiance's bridge intentionally ships no DNS list; the
+                // reference Android adapter uses this in-tunnel resolver so
+                // port-53 traffic is handled by Radiance's DNS hijack.
+                dnsServers = request.dnsServers.ifEmpty { listOf(DEFAULT_RADIANCE_DNS_SERVER) },
                 routes = routes.distinct(),
                 excludedRoutes = excluded.distinct(),
             )
