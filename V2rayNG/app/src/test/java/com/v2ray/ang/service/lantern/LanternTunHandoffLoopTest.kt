@@ -48,9 +48,11 @@ class LanternTunHandoffLoopTest {
             onRejected = { rejected += it.code },
         ).run()
 
-        assertEquals(listOf("INVALID_TUN_OPTIONS"), rejected)
+        // The second OPEN must still be handled; EOF is then the expected terminal condition.
+        assertEquals(listOf("INVALID_TUN_OPTIONS", "SOCKET_READ_FAILED"), rejected)
         assertEquals(listOf("ERR INVALID_TUN_OPTIONS\n"), connection.textReplies)
         assertEquals(listOf("OK 43\n"), connection.fdReplies)
+        assertNotNull(connection.readFailure)
         assertTrue(owner.hasHandle())
         owner.close()
     }
