@@ -19,8 +19,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * TUN handoff loop first, then request the engine connection.
  */
 internal class LanternSidecarRuntime(
-    private val processFactory: (List<String>) -> Process = { command ->
-        ProcessBuilder(command).redirectErrorStream(true).start()
+    private val processFactory: (List<String>, File, Map<String, String>) -> Process = { command, workingDirectory, environment ->
+        ProcessBuilder(command).directory(workingDirectory).redirectErrorStream(true).apply {
+            environment().putAll(environment)
+        }.start()
     },
     private val handoffConnector: (File, Long) -> AndroidLanternHandoffConnection = { files, timeout ->
         AndroidLanternHandoffClient.connect(files, timeoutMillis = timeout)
@@ -56,13 +58,26 @@ internal class LanternSidecarRuntime(
             controlToken = token,
             locale = locale,
         )
+        val sidecarRoot = config.dataDirectory.parentFile
+            ?: throw IOException("Lantern sidecar root directory is invalid")
+        preparePrivateDirectory(sidecarRoot)
         preparePrivateDirectory(config.dataDirectory)
         preparePrivateDirectory(config.logDirectory)
         // Validate the Unix socket path before starting a process that would
         // otherwise fail asynchronously while binding its listener.
         AndroidLanternHandoffClient.socketPath(filesDirectory)
 
-        val process = processFactory(listOf(executable.absolutePath) + config.arguments())
+        val processEnvironment = mapOf(
+            "HOME" to filesDirectory.absolutePath,
+            // Android PIE processes do not inherit the Java app's native-loader namespace.
+            "LD_LIBRARY_PATH" to nativeLibraryDirectory.absolutePath,
+            "RADIANCE_LOG_LEVEL" to "warn",
+        )
+        val process = processFactory(
+            listOf(executable.absolutePath) + config.arguments(),
+            sidecarRoot,
+            processEnvironment,
+        )
         val portFuture = CompletableFuture<Int>()
         Thread(
             { consumeOutput(process, portFuture) },
@@ -140,7 +155,8 @@ internal class LanternSidecarRuntime(
                             portFuture.completeExceptionally(IOException("sidecar published an invalid control port"))
                         }
                     }
-                    runCatching { logLine(line) }
+                    val safeLine = line.replace(config.controlToken, "[REDACTED]").take(500)
+                    runCatching { logLine(safeLine) }
                 }
             }
             if (!portFuture.isDone) {
