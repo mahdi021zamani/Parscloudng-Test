@@ -119,7 +119,7 @@ internal class LanternSessionController(
             if (!isSessionCurrent() || stopping || activeSession !== session) {
                 throw IOException("Lantern session was retired before engine connect")
             }
-            val response = session.control.connect(connectTimeoutSeconds)
+            val response = connectWhenRadianceInitialized(session.control, connectTimeoutSeconds)
             if (!response.ok || !response.status.equals("connected", ignoreCase = true)) {
                 throw IOException(
                     response.error?.takeIf { it.isNotBlank() }
@@ -187,10 +187,35 @@ internal class LanternSessionController(
         return result
     }
 
+
+    /**
+     * The sidecar publishes its control listener before synchronous Radiance
+     * initialization finishes. Retry only that explicit early-start error;
+     * network/configuration failures from an actual ConnectVPN attempt are
+     * returned immediately and are never duplicated.
+     */
+    private fun connectWhenRadianceInitialized(
+        control: LanternControlClient,
+        timeoutSeconds: Long,
+    ): LanternControlResponse {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RADIANCE_INIT_WAIT_MILLIS)
+        while (true) {
+            val response = control.connect(timeoutSeconds)
+            if (response.ok || response.error?.contains(RADIANCE_NOT_INITIALIZED, ignoreCase = true) != true) {
+                return response
+            }
+            if (System.nanoTime() >= deadline) return response
+            Thread.sleep(RADIANCE_INIT_RETRY_DELAY_MILLIS)
+        }
+    }
+
     fun isActive(): Boolean = activeSession != null && !stopping
 
     private companion object {
         const val DEFAULT_CONNECT_TIMEOUT_SECONDS = 180L
+        const val RADIANCE_INIT_WAIT_MILLIS = 20_000L
+        const val RADIANCE_INIT_RETRY_DELAY_MILLIS = 100L
+        const val RADIANCE_NOT_INITIALIZED = "Radiance is not initialized"
         const val HANDOFF_JOIN_TIMEOUT_MILLIS = 2_000L
         const val START_COMPLETION_JOIN_TIMEOUT_MILLIS = 5_000L
         const val HANDOFF_THREAD_NAME = "PARSCLOUD-Lantern-TUN-handoff"
