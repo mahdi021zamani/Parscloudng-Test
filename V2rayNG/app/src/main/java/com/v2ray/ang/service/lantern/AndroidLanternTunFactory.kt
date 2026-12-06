@@ -11,9 +11,9 @@ import java.net.InetAddress
 /**
  * Converts validated Radiance TUN options into an Android Builder plan.
  *
- * This adapter is intentionally independent from CoreVpnService. The caller
- * must supply PARSCLOUD's per-app/LAN/bypass policy before this factory is
- * wired into the live service.
+ * This adapter is intentionally independent from CoreVpnService. It keeps
+ * Radiance's address/route plan, applies PARSCLOUD's LAN-bypass preference,
+ * and accepts the caller's per-app policy before establishing the interface.
  */
 internal data class LanternTunBuilderPlan(
     val addresses: List<LanternTunRequestParser.Prefix>,
