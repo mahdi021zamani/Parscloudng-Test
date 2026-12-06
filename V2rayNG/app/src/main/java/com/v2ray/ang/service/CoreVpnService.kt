@@ -496,6 +496,24 @@ class CoreVpnService : VpnService(), ServiceControl {
      * handoff; the standard HEV/Xray/Aether startup path is never entered.
      */
     private fun startLanternSession(request: VpnServiceSessionGate.Start) {
+        // The standard core has its own daemon-side entitlement guard. Lantern
+        // bypasses CoreServiceManager.startCoreLoop, so enforce the same rule here
+        // for app starts, Always-on VPN and direct system restarts.
+        if (!SubscriptionLicenseRepository.hasActiveLocalLicense()) {
+            val message = getString(R.string.simple_license_required)
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: refusing Lantern without an active local license")
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE, message, request.sessionId)
+            MmkvManager.retireServiceSession(request.sessionId)
+            sessionGate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+            val promoted = sessionGate.finishTeardown()
+            if (promoted != null) {
+                startSession(promoted)
+            } else if (sessionGate.finishServiceIfIdle()) {
+                stopSelf(latestStartId)
+            }
+            return
+        }
+
         if (!MmkvManager.setActiveServiceSession(request.sessionId)) {
             LogUtil.w(AppConfig.TAG, "StartCore-VPN: Lantern session was retired before ownership")
             sessionGate.clearOwner()
