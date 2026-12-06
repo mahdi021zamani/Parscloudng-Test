@@ -4,6 +4,8 @@ import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.SettingsManager
 import java.net.InetAddress
 
 /**
@@ -22,7 +24,50 @@ internal data class LanternTunBuilderPlan(
     companion object {
         const val DEFAULT_RADIANCE_DNS_SERVER = "172.19.0.2"
 
-        fun from(request: LanternTunRequestParser.Request, sdkInt: Int): LanternTunBuilderPlan {
+        private fun parsePrefix(value: String): LanternTunRequestParser.Prefix {
+            val parts = value.split('/')
+            require(parts.size == 2)
+            return LanternTunRequestParser.Prefix(parts[0], parts[1].toInt())
+        }
+
+        private fun intersectPrefixes(
+            first: LanternTunRequestParser.Prefix,
+            second: LanternTunRequestParser.Prefix,
+        ): LanternTunRequestParser.Prefix? {
+            val firstBytes = InetAddress.getByName(first.address).address
+            val secondBytes = InetAddress.getByName(second.address).address
+            if (firstBytes.size != secondBytes.size) return null
+
+            fun contains(
+                parent: LanternTunRequestParser.Prefix,
+                parentBytes: ByteArray,
+                child: LanternTunRequestParser.Prefix,
+                childBytes: ByteArray,
+            ): Boolean {
+                if (parent.prefixLength > child.prefixLength) return false
+                val wholeBytes = parent.prefixLength / 8
+                for (index in 0 until wholeBytes) {
+                    if (parentBytes[index] != childBytes[index]) return false
+                }
+                val remainingBits = parent.prefixLength % 8
+                if (remainingBits == 0) return true
+                val mask = (0xff shl (8 - remainingBits)) and 0xff
+                return (parentBytes[wholeBytes].toInt() and mask) ==
+                    (childBytes[wholeBytes].toInt() and mask)
+            }
+
+            return when {
+                contains(first, firstBytes, second, secondBytes) -> second
+                contains(second, secondBytes, first, firstBytes) -> first
+                else -> null
+            }
+        }
+
+        fun from(
+            request: LanternTunRequestParser.Request,
+            sdkInt: Int,
+            bypassLan: Boolean = false,
+        ): LanternTunBuilderPlan {
             val addresses = request.inet4 + request.inet6
             if (!request.autoRoute) {
                 return LanternTunBuilderPlan(addresses, emptyList(), emptyList(), emptyList())
@@ -61,13 +106,32 @@ internal data class LanternTunBuilderPlan(
                 }
             }
 
+            // Radiance's bridge intentionally ships no DNS list; the
+            // reference Android adapter uses this in-tunnel resolver so
+            // port-53 traffic is handled by Radiance's DNS hijack.
+            val dnsServers = request.dnsServers.ifEmpty { listOf(DEFAULT_RADIANCE_DNS_SERVER) }
+            val effectiveRoutes = if (bypassLan) {
+                val public4 = AppConfig.ROUTED_IP_LIST.map(::parsePrefix)
+                val public6 = listOf(
+                    LanternTunRequestParser.Prefix("2000::", 3),
+                    LanternTunRequestParser.Prefix("fc00::", 18),
+                )
+                val dnsHostRoutes = dnsServers.filter { ':' !in it }.map {
+                    LanternTunRequestParser.Prefix(it, 32)
+                }
+                routes.flatMap { route ->
+                    (public4 + dnsHostRoutes + public6).mapNotNull { allowed ->
+                        intersectPrefixes(route, allowed)
+                    }
+                }.distinct()
+            } else {
+                routes.distinct()
+            }
+
             return LanternTunBuilderPlan(
                 addresses = addresses,
-                // Radiance's bridge intentionally ships no DNS list; the
-                // reference Android adapter uses this in-tunnel resolver so
-                // port-53 traffic is handled by Radiance's DNS hijack.
-                dnsServers = request.dnsServers.ifEmpty { listOf(DEFAULT_RADIANCE_DNS_SERVER) },
-                routes = routes.distinct(),
+                dnsServers = dnsServers,
+                routes = effectiveRoutes,
                 excludedRoutes = excluded.distinct(),
             )
         }
@@ -99,7 +163,11 @@ internal class AndroidLanternTunFactory(
 ) : LanternTunFactory {
 
     override fun establish(request: LanternTunRequestParser.Request): LanternTunHandle {
-        val plan = LanternTunBuilderPlan.from(request, Build.VERSION.SDK_INT)
+        val plan = LanternTunBuilderPlan.from(
+            request,
+            Build.VERSION.SDK_INT,
+            bypassLan = SettingsManager.routingRulesetsBypassLan(),
+        )
         val builder = service.Builder()
             .setSession(sessionName)
             .setMtu(request.mtu)
