@@ -465,6 +465,148 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
     }
 
+
+    /**
+     * Starts Radiance as a separate engine. It owns its own process and TUN
+     * handoff; the standard HEV/Xray/Aether startup path is never entered.
+     */
+    private fun startLanternSession(request: VpnServiceSessionGate.Start) {
+        if (!MmkvManager.setActiveServiceSession(request.sessionId)) {
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: Lantern session was retired before ownership")
+            sessionGate.clearOwner()
+            if (sessionGate.owner == null && sessionGate.pending == null && !isStoppingLock.get()) {
+                stopSelf(latestStartId)
+            }
+            return
+        }
+
+        activeSessionId = request.sessionId
+        activeEngineMode = VpnEngineMode.LANTERN
+        userDisconnectRequested = false
+        isRunning = false
+        isConnecting = true
+        NotificationManager.ensureForeground()
+
+        if (!tryLockStart()) {
+            isConnecting = false
+            if (isStoppingLock.get()) return
+            LogUtil.w(AppConfig.TAG, "StartCore-VPN: Lantern start lock unavailable")
+            sessionGate.beginTeardown(VpnServiceSessionGate.TeardownCause.INTERNAL)
+            sessionGate.finishTeardown()
+            MmkvManager.clearActiveServiceSession(request.sessionId)
+            stopSelf(latestStartId)
+            return
+        }
+
+        if (prepare(this) != null) {
+            isConnecting = false
+            MessageHelper.sendMsg2UI(
+                this,
+                AppConfig.MSG_STATE_START_FAILURE,
+                "VPN permission is not granted",
+                request.sessionId,
+            )
+            stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
+            return
+        }
+
+        MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_CONNECTING, "", request.sessionId)
+        CoreServiceManager.reportCurrentStateToUi()
+
+        val controller = LanternSessionController(
+            runtime = LanternSidecarRuntime(
+                logLine = { line -> LogUtil.i(AppConfig.TAG, "Lantern: $line") },
+            ),
+            tunFactory = AndroidLanternTunFactory(
+                service = this,
+                configurePolicy = { builder, _ ->
+                    // Radiance supplies its own addresses, DNS and route plan.
+                    // Keep PARSCLOUD's package-routing and Android proxy policy,
+                    // but do not add the standard Xray/HEV network routes here.
+                    configurePerAppProxy(builder)
+                    configurePlatformFeatures(builder)
+                },
+            ),
+            onRejected = { rejected ->
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "Lantern TUN handoff rejected: ${rejected.code}",
+                    rejected.cause,
+                )
+            },
+            onTerminalHandoffFailure = { rejected ->
+                ContextCompat.getMainExecutor(this).execute {
+                    if (activeSessionId != request.sessionId ||
+                        activeEngineMode != VpnEngineMode.LANTERN ||
+                        isStoppingLock.get() ||
+                        MmkvManager.isServiceSessionRetired(request.sessionId)
+                    ) return@execute
+                    LogUtil.e(
+                        AppConfig.TAG,
+                        "Lantern TUN handoff stopped: ${rejected.code}",
+                        rejected.cause,
+                    )
+                    MmkvManager.retireServiceSession(request.sessionId)
+                    stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
+                }
+            },
+        )
+        lanternSessionController = controller
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                controller.start(
+                    filesDirectory = filesDir,
+                    nativeLibraryDirectory = File(applicationInfo.nativeLibraryDir),
+                    locale = LanternLocaleResolver.resolve(this@CoreVpnService),
+                    isSessionCurrent = {
+                        activeSessionId == request.sessionId &&
+                            activeEngineMode == VpnEngineMode.LANTERN &&
+                            !isStoppingLock.get() &&
+                            isStartStillValid(request)
+                    },
+                )
+
+                ContextCompat.getMainExecutor(this@CoreVpnService).execute {
+                    if (lanternSessionController !== controller ||
+                        activeSessionId != request.sessionId ||
+                        isStoppingLock.get() ||
+                        !isStartStillValid(request)
+                    ) return@execute
+
+                    isConnecting = false
+                    isRunning = true
+                    startSubscriptionMonitor(request.sessionId)
+                    RootLanSharing.startClientSharing(this@CoreVpnService)
+                    MessageHelper.sendMsg2UI(
+                        this@CoreVpnService,
+                        AppConfig.MSG_STATE_START_SUCCESS,
+                        "",
+                        request.sessionId,
+                    )
+                    unlockStart()
+                    CoreServiceManager.reportCurrentStateToUi()
+                    LogUtil.i(AppConfig.TAG, "Lantern session connected successfully: ${request.sessionId}")
+                }
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Lantern session startup failed", error)
+                ContextCompat.getMainExecutor(this@CoreVpnService).execute {
+                    if (lanternSessionController !== controller) return@execute
+                    isConnecting = false
+                    if (!isStoppingLock.get()) {
+                        MessageHelper.sendMsg2UI(
+                            this@CoreVpnService,
+                            AppConfig.MSG_STATE_START_FAILURE,
+                            error.message?.takeIf { it.isNotBlank() } ?: "Lantern connection failed",
+                            request.sessionId,
+                        )
+                        stopAllService(true, VpnServiceSessionGate.TeardownCause.INTERNAL)
+                    }
+                }
+            }
+        }
+    }
+
     override val serviceSessionId: Long
         get() = activeSessionId
 
