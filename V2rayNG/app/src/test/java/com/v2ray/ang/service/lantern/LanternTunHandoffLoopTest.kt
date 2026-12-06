@@ -33,12 +33,18 @@ class LanternTunHandoffLoopTest {
     }
 
     @Test
-    fun invalidOpenIsRejectedAndLoopContinuesForNextEngineRequest() {
+    fun invalidOpenIsRejectedAndLoopStopsBecauseSidecarRelayClosesOnError() {
+        var factoryCalls = 0
         val tun = FakeTun(43)
-        val connection = ScriptedConnection(mutableListOf("OPEN invalid-json\n", validOpen))
+        val connection = ScriptedConnection(mutableListOf("OPEN invalid-json\\n", validOpen))
         val owner = LanternTunHandleOwner()
         val rejected = mutableListOf<String>()
-        val handler = LanternTunHandoffHandler(LanternTunFactory { tun })
+        val handler = LanternTunHandoffHandler(
+            LanternTunFactory {
+                factoryCalls++
+                tun
+            }
+        )
 
         LanternTunHandoffLoop(
             handler = handler,
@@ -48,12 +54,13 @@ class LanternTunHandoffLoopTest {
             onRejected = { rejected += it.code },
         ).run()
 
-        // The second OPEN must still be handled; EOF is then the expected terminal condition.
-        assertEquals(listOf("INVALID_TUN_OPTIONS", "SOCKET_READ_FAILED"), rejected)
-        assertEquals(listOf("ERR INVALID_TUN_OPTIONS\n"), connection.textReplies)
-        assertEquals(listOf("OK 43\n"), connection.fdReplies)
-        assertNotNull(connection.readFailure)
-        assertTrue(owner.hasHandle())
+        // The pinned Go relay terminates this connection after any ERR reply.
+        assertEquals(listOf("INVALID_TUN_OPTIONS"), rejected)
+        assertEquals(listOf("ERR INVALID_TUN_OPTIONS\\n"), connection.textReplies)
+        assertTrue(connection.fdReplies.isEmpty())
+        assertEquals(0, factoryCalls)
+        assertFalse(owner.hasHandle())
+        assertTrue(connection.readFailure == null)
         owner.close()
     }
 
