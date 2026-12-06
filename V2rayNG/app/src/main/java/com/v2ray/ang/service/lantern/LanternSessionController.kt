@@ -81,7 +81,18 @@ internal class LanternSessionController(
                     },
                 )
                 handoffThread = Thread(
-                    { runCatching { loop.run() } },
+                    {
+                        try {
+                            loop.run()
+                        } catch (error: Throwable) {
+                            val failure = LanternTunHandoffHandler.Result.Rejected(
+                                code = "HANDOFF_LOOP_FAILED",
+                                cause = error,
+                            )
+                            runCatching { onRejected(failure) }
+                            if (!stopping) runCatching { onTerminalHandoffFailure(failure) }
+                        }
+                    },
                     HANDOFF_THREAD_NAME,
                 ).apply {
                     isDaemon = true
@@ -90,10 +101,10 @@ internal class LanternSessionController(
             }
 
             val response = session.control.connect(connectTimeoutSeconds)
-            if (!response.ok) {
+            if (!response.ok || !response.status.equals("connected", ignoreCase = true)) {
                 throw IOException(
                     response.error?.takeIf { it.isNotBlank() }
-                        ?: "Radiance did not confirm a Lantern connection",
+                        ?: "Radiance did not confirm a connected Lantern tunnel",
                 )
             }
             if (!isSessionCurrent() || stopping || activeSession !== session) {
@@ -117,7 +128,10 @@ internal class LanternSessionController(
         val session = synchronized(lifecycleLock) {
             stopping = true
             activeSession
-        } ?: return null
+        } ?: run {
+            synchronized(lifecycleLock) { stopping = false }
+            return null
+        }
 
         val result = session.resources.shutdown()
         if (result.resourcesClosed) {
