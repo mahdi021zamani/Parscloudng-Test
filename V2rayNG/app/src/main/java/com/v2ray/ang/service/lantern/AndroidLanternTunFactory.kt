@@ -38,8 +38,15 @@ internal data class LanternTunBuilderPlan(
                 excluded += request.excludes4
                 excluded += request.excludes6
             } else {
-                // Older Android releases cannot express excluded routes.
-                // Radiance provides route_ranges specifically for this path.
+                // Older Android releases cannot express excluded routes. Never
+                // silently drop an engine exclusion: Radiance must provide the
+                // precomputed route_ranges for each address family it excludes.
+                if (request.excludes4.isNotEmpty() && request.routeRanges4.isEmpty()) {
+                    throw IllegalArgumentException("Legacy Android requires route_ranges4 for IPv4 exclusions")
+                }
+                if (request.excludes6.isNotEmpty() && request.routeRanges6.isEmpty()) {
+                    throw IllegalArgumentException("Legacy Android requires route_ranges6 for IPv6 exclusions")
+                }
                 routes += request.routeRanges4.ifEmpty {
                     request.routes4.ifEmpty {
                         if (request.inet4.isNotEmpty()) listOf(LanternTunRequestParser.Prefix("0.0.0.0", 0)) else emptyList()
