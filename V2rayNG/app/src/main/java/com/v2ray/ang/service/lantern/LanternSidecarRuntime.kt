@@ -200,7 +200,7 @@ internal class LanternSidecarRuntime(
     private fun createControlToken(): String {
         val bytes = ByteArray(CONTROL_TOKEN_BYTES)
         SecureRandom().nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     private class ProcessOwner(
