@@ -49,7 +49,12 @@ internal class LanternControlClient(
 
     fun connect(timeoutSeconds: Long = 180): LanternControlResponse {
         require(timeoutSeconds in 30L..300L) { "connect timeout must be between 30 and 300 seconds" }
-        return request("POST", "/connect", mapOf("timeout_seconds" to timeoutSeconds))
+        return request(
+            method = "POST",
+            path = "/connect",
+            body = mapOf("timeout_seconds" to timeoutSeconds),
+            responseTimeoutMillis = CONNECT_RESPONSE_TIMEOUT_MILLIS,
+        )
     }
 
     fun status(): LanternControlResponse = request("GET", "/status")
@@ -58,15 +63,17 @@ internal class LanternControlClient(
         method: String,
         path: String,
         body: Map<String, Any?>? = null,
+        responseTimeoutMillis: Int = readTimeoutMillis,
     ): LanternControlResponse {
         check(!closed.get()) { "Lantern control client is closed" }
         require(method == "GET" || method == "POST") { "unsupported control method" }
         require(path.matches(CONTROL_PATH_PATTERN)) { "invalid control path" }
+        require(responseTimeoutMillis > 0) { "response timeout must be positive" }
 
         val socket = socketFactory()
         try {
             socket.connect(InetSocketAddress(LOOPBACK_HOST, port), connectTimeoutMillis)
-            socket.soTimeout = readTimeoutMillis
+            socket.soTimeout = responseTimeoutMillis
             val request = ControlRequest(method, path, token, body)
             val encoded = gson.toJson(request) + "\n"
             socket.getOutputStream().write(encoded.toByteArray(StandardCharsets.UTF_8))
@@ -117,6 +124,7 @@ internal class LanternControlClient(
         const val LOOPBACK_HOST = "127.0.0.1"
         const val DEFAULT_CONNECT_TIMEOUT_MILLIS = 2_000
         const val DEFAULT_READ_TIMEOUT_MILLIS = 10_000
+        const val CONNECT_RESPONSE_TIMEOUT_MILLIS = 305_000
         const val MAX_RESPONSE_BYTES = 1_048_576
         val CONTROL_TOKEN_PATTERN = Regex("[A-Fa-f0-9]{32,128}")
         val CONTROL_PATH_PATTERN = Regex("/[a-z][a-z0-9-]{0,31}")
