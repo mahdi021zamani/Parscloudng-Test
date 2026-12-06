@@ -36,7 +36,7 @@ class LanternTunHandoffLoopTest {
     fun invalidOpenIsRejectedAndLoopStopsBecauseSidecarRelayClosesOnError() {
         var factoryCalls = 0
         val tun = FakeTun(43)
-        val connection = ScriptedConnection(mutableListOf("OPEN invalid-json\\n", validOpen))
+        val connection = ScriptedConnection(mutableListOf("OPEN invalid-json\n", validOpen))
         val owner = LanternTunHandleOwner()
         val rejected = mutableListOf<String>()
         val handler = LanternTunHandoffHandler(
@@ -56,7 +56,7 @@ class LanternTunHandoffLoopTest {
 
         // The pinned Go relay terminates this connection after any ERR reply.
         assertEquals(listOf("INVALID_TUN_OPTIONS"), rejected)
-        assertEquals(listOf("ERR INVALID_TUN_OPTIONS\\n"), connection.textReplies)
+        assertEquals(listOf("ERR INVALID_TUN_OPTIONS\n"), connection.textReplies)
         assertTrue(connection.fdReplies.isEmpty())
         assertEquals(0, factoryCalls)
         assertFalse(owner.hasHandle())
@@ -94,7 +94,6 @@ class LanternTunHandoffLoopTest {
         assertFalse(owner.hasHandle())
         assertEquals(2, tun.closeCount)
     }
-
 
     @Test
     fun lateTransferredTunIsClosedAndRetainedForRetryAfterOwnerShutdown() {
