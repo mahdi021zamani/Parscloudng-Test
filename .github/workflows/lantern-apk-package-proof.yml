@@ -1,4 +1,5 @@
 name: Lantern APK packaging proof (isolated)
+# Rebuild from the current integration branch head after adapter and UI changes.
 
 on:
   push:
