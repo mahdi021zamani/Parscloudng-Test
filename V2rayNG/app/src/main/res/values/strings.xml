@@ -639,4 +639,11 @@
     <string name="aether_exit_settings_unsupported">Proxy-chain and exit-node routing are not available in this build yet.</string>
     <string name="simple_always_on_remains_enabled">VPN disconnected, but Android Always-on VPN remains enabled.</string>
     <string name="simple_always_on_lockdown_notice">VPN disconnected. Android Always-on VPN remains enabled, and Lockdown continues blocking traffic outside the VPN.</string>
+    <string name="engine_mode_servers">V2Ray / WireGuard</string>
+    <string name="engine_mode_lantern">Lantern</string>
+    <string name="lantern_panel_title">Lantern connection</string>
+    <string name="lantern_panel_description">Connect through the independent Lantern network. Lantern runs in its own engine and does not replace your V2Ray or WireGuard profiles.</string>
+    <string name="lantern_panel_profile_not_required">No imported server profile is required. Tap Connect below to start Lantern.</string>
+    <string name="lantern_requires_vpn_mode">Lantern requires VPN mode. Turn off root or proxy-only mode in Settings.</string>
+    <string name="engine_switch_requires_disconnect">Disconnect the current VPN before switching connection modes.</string>
 </resources>
