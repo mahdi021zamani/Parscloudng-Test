@@ -19,7 +19,11 @@ internal class LanternTunHandleOwner : Closeable {
 
     @Synchronized
     fun replace(next: LanternTunHandle): Throwable? {
-        check(!closeRequested) { "TUN owner is shutting down" }
+        if (closeRequested) {
+            val failure = runCatching { next.close() }.exceptionOrNull()
+            if (failure != null) retired += next
+            return failure ?: IOException("TUN handoff completed after owner shutdown")
+        }
         val previous = current
         current = next
         if (previous == null || previous === next) return null
