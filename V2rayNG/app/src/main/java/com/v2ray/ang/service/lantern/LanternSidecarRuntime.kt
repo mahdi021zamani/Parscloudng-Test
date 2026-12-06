@@ -64,7 +64,7 @@ internal class LanternSidecarRuntime(
 
         val process = processFactory(listOf(executable.absolutePath) + config.arguments())
         val portFuture = CompletableFuture<Int>()
-        val outputReader = Thread(
+        Thread(
             { consumeOutput(process, portFuture) },
             "Lantern-sidecar-output",
         ).apply {
@@ -121,12 +121,7 @@ internal class LanternSidecarRuntime(
             runCatching { control?.close() }
             stopFailedProcess(process)
             throw error
-        } finally {
-            // Keep the reader alive for the process lifetime; it exits on EOF.
-            // Retaining the Thread reference is unnecessary after start.
-            outputReader.isDaemon
         }
-    }
 
     private fun consumeOutput(process: Process, portFuture: CompletableFuture<Int>) {
         try {
