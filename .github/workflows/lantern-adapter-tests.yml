@@ -13,6 +13,7 @@ on:
       - "V2rayNG/app/src/test/java/com/v2ray/ang/service/VpnServiceRestartPolicyTest.kt"
       - "V2rayNG/app/src/main/java/com/v2ray/ang/service/CoreVpnService.kt"
       - "V2rayNG/app/src/main/java/com/v2ray/ang/core/LauncherManager.kt"
+      # Main engine tabs and Lantern connect entrypoint.
       - "V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/**"
       - "V2rayNG/app/src/main/res/values/strings.xml"
       - "V2rayNG/app/src/main/res/values-fa/strings.xml"
