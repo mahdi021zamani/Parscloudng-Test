@@ -548,7 +548,7 @@ class CoreVpnService : VpnService(), ServiceControl {
                     // Keep PARSCLOUD's package-routing and Android proxy policy,
                     // but do not add the standard Xray/HEV network routes here.
                     configurePerAppProxy(builder)
-                    configurePlatformFeatures(builder)
+                    configureLanternPlatformFeatures(builder)
                 },
             ),
             onRejected = { rejected ->
@@ -846,6 +846,17 @@ class CoreVpnService : VpnService(), ServiceControl {
             if (MmkvManager.decodeSettingsBool(AppConfig.PREF_APPEND_HTTP_PROXY)) {
                 builder.setHttpProxy(ProxyInfo.buildDirectProxy(LOOPBACK, SettingsManager.getHttpPort()))
             }
+        }
+    }
+
+    /**
+     * Lantern has no PARSCLOUD local HTTP proxy on the standard Xray port.
+     * Preserve the unmetered VPN hint without publishing a dead HTTP proxy
+     * from the standard-core configuration.
+     */
+    private fun configureLanternPlatformFeatures(builder: Builder) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(false)
         }
     }
 
