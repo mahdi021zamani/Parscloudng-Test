@@ -58,12 +58,23 @@ class LanternTunBuilderPlanTest {
     @Test
     fun legacyAndroidPrefersRouteRanges() {
         val range = LanternTunRequestParser.Prefix("10.0.0.0", 8)
+        val exclude = LanternTunRequestParser.Prefix("192.168.0.0", 16)
         val plan = LanternTunBuilderPlan.from(
-            request(routeRanges4 = listOf(range)),
+            request(routeRanges4 = listOf(range), excludes4 = listOf(exclude)),
             32,
         )
         assertEquals(listOf(range), plan.routes)
         assertTrue(plan.excludedRoutes.isEmpty())
+    }
+
+
+    @Test(expected = IllegalArgumentException::class)
+    fun legacyAndroidRejectsExclusionsWithoutPrecomputedRouteRanges() {
+        val exclude = LanternTunRequestParser.Prefix("192.168.0.0", 16)
+        LanternTunBuilderPlan.from(
+            request(excludes4 = listOf(exclude)),
+            32,
+        )
     }
 
     @Test
