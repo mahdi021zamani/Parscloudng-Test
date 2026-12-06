@@ -96,8 +96,12 @@ internal class LanternTunHandoffLoop(
     }
 
     private companion object {
+        // The pinned Go relay closes its Unix connection after any ERR reply.
+        // Every rejection therefore ends this sidecar handoff session.
         val TERMINAL_ERRORS = setOf(
             "STALE_SESSION",
+            "INVALID_TUN_OPTIONS",
+            "TUN_ESTABLISH_FAILED",
             "SOCKET_READ_FAILED",
             "FD_TRANSFER_FAILED",
         )
