@@ -398,9 +398,9 @@ class CoreVpnService : VpnService(), ServiceControl {
         return restartModeForCurrentState()
     }
 
-    // A sticky restart is safe only when the daemon core and this service's
-    // standard VPN interface are both live and reconstructible from the persisted session.
-    // Setup, queued-only, Lantern (not integrated yet), and teardown states are NOT_STICKY.
+    // A sticky restart is safe only when the standard daemon core and its VPN
+    // interface are live and reconstructible. Lantern deliberately stays
+    // NOT_STICKY until its process + handoff + TUN recovery contract is persisted.
     private fun restartModeForCurrentState(): Int {
         val shouldRestartSticky = VpnServiceRestartPolicy.shouldReturnSticky(
             ownerMode = sessionGate.owner?.engineMode,
