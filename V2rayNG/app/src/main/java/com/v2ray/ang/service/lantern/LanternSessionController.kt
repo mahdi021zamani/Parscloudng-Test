@@ -1,0 +1,155 @@
+package com.v2ray.ang.service.lantern
+
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Owns one complete sidecar + TUN-handoff lifecycle.
+ *
+ * The handoff reader is started before /connect. Stop first asks the sidecar
+ * to exit; LanternSessionResources confirms process exit before releasing the
+ * channels and Android-owned TUN descriptors.
+ */
+internal class LanternSessionController(
+    private val runtime: LanternSidecarRuntime,
+    private val tunFactory: LanternTunFactory,
+    private val onRejected: (LanternTunHandoffHandler.Result.Rejected) -> Unit = {},
+    private val onTerminalHandoffFailure: (LanternTunHandoffHandler.Result.Rejected) -> Unit = {},
+) {
+    private val lifecycleLock = Any()
+
+    @Volatile
+    private var activeSession: LanternSidecarRuntime.Session? = null
+
+    @Volatile
+    private var stopping = false
+
+    @Volatile
+    private var handoffThread: Thread? = null
+
+    private val startInProgress = AtomicBoolean(false)
+
+    /**
+     * Blocking startup/connect operation. Invoke only from a worker thread.
+     * Returns only after Radiance reports a successful /connect response.
+     */
+    fun start(
+        filesDirectory: java.io.File,
+        nativeLibraryDirectory: java.io.File,
+        locale: String,
+        isSessionCurrent: () -> Boolean,
+        connectTimeoutSeconds: Long = DEFAULT_CONNECT_TIMEOUT_SECONDS,
+    ): LanternControlResponse {
+        check(startInProgress.compareAndSet(false, true)) { "Lantern startup is already in progress" }
+        val session: LanternSidecarRuntime.Session
+        try {
+            synchronized(lifecycleLock) {
+                check(activeSession == null) { "Lantern session is already allocated" }
+                stopping = false
+                session = runtime.start(
+                    filesDirectory = filesDirectory,
+                    nativeLibraryDirectory = nativeLibraryDirectory,
+                    locale = locale,
+                )
+                activeSession = session
+
+                val handler = LanternTunHandoffHandler(tunFactory)
+                val loop = LanternTunHandoffLoop(
+                    handler = handler,
+                    connection = session.handoff,
+                    tunOwner = session.tunOwner,
+                    isCurrentGeneration = {
+                        activeSession === session && !stopping && isSessionCurrent()
+                    },
+                    onRejected = { rejected ->
+                        runCatching { onRejected(rejected) }
+                        if (!stopping && rejected.code in TERMINAL_HANDOFF_ERRORS) {
+                            runCatching { onTerminalHandoffFailure(rejected) }
+                        }
+                    },
+                    onPreviousTunCloseFailure = { error ->
+                        // The caller's logger receives the same callback path
+                        // without treating a retained old descriptor as fatal.
+                        runCatching {
+                            onRejected(
+                                LanternTunHandoffHandler.Result.Rejected(
+                                    code = "PREVIOUS_TUN_CLOSE_FAILED",
+                                    cause = error,
+                                )
+                            )
+                        }
+                    },
+                )
+                handoffThread = Thread(
+                    { runCatching { loop.run() } },
+                    HANDOFF_THREAD_NAME,
+                ).apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+
+            val response = session.control.connect(connectTimeoutSeconds)
+            if (!response.ok) {
+                throw IOException(
+                    response.error?.takeIf { it.isNotBlank() }
+                        ?: "Radiance did not confirm a Lantern connection",
+                )
+            }
+            if (!isSessionCurrent() || stopping || activeSession !== session) {
+                throw IOException("Lantern start was superseded before connection completed")
+            }
+            return response
+        } catch (error: Throwable) {
+            runCatching { stop() }
+            throw error
+        } finally {
+            startInProgress.set(false)
+        }
+    }
+
+    /**
+     * Idempotent, blocking stop. A false resourcesClosed result means the
+     * sidecar did not confirm exit; callers must retry and must not release
+     * any external VPN/session ownership yet.
+     */
+    fun stop(): LanternSessionResources.ShutdownResult? {
+        val session = synchronized(lifecycleLock) {
+            stopping = true
+            activeSession
+        } ?: return null
+
+        val result = session.resources.shutdown()
+        if (result.resourcesClosed) {
+            val worker = handoffThread
+            if (worker != null && worker !== Thread.currentThread()) {
+                try {
+                    worker.join(HANDOFF_JOIN_TIMEOUT_MILLIS)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+            synchronized(lifecycleLock) {
+                if (activeSession === session) {
+                    activeSession = null
+                    handoffThread = null
+                    stopping = false
+                }
+            }
+        }
+        return result
+    }
+
+    fun isActive(): Boolean = activeSession != null && !stopping
+
+    private companion object {
+        const val DEFAULT_CONNECT_TIMEOUT_SECONDS = 180L
+        const val HANDOFF_JOIN_TIMEOUT_MILLIS = 2_000L
+        const val HANDOFF_THREAD_NAME = "PARSCLOUD-Lantern-TUN-handoff"
+        val TERMINAL_HANDOFF_ERRORS = setOf(
+            "STALE_SESSION",
+            "SOCKET_READ_FAILED",
+            "FD_TRANSFER_FAILED",
+        )
+    }
+}
