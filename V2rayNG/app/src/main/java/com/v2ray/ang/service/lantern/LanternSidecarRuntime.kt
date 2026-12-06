@@ -85,32 +85,34 @@ internal class LanternSidecarRuntime(
             }
             if (!process.isAlive) throw IOException("Lantern sidecar exited during startup")
 
-            control = LanternControlClient(
+            val activeControl = LanternControlClient(
                 port = port,
                 token = token,
                 connectTimeoutMillis = CONTROL_CONNECT_TIMEOUT_MILLIS,
                 readTimeoutMillis = CONTROL_READ_TIMEOUT_MILLIS,
             )
-            val health = control.health()
+            control = activeControl
+            val health = activeControl.health()
             if (!health.ok || health.status != "ready") {
                 throw IOException("Lantern sidecar control endpoint is not ready")
             }
             if (!process.isAlive) throw IOException("Lantern sidecar exited during control initialization")
 
-            handoff = handoffConnector(filesDirectory, startupTimeoutMillis)
+            val activeHandoff = handoffConnector(filesDirectory, startupTimeoutMillis)
+            handoff = activeHandoff
             if (!process.isAlive) throw IOException("Lantern sidecar exited during TUN handoff setup")
 
             val tunOwner = LanternTunHandleOwner()
-            val processOwner = ProcessOwner(process, control)
+            val processOwner = ProcessOwner(process, activeControl)
             val resources = LanternSessionResources(
                 process = processOwner,
-                controlChannel = control,
-                tunHandoffChannel = handoff,
+                controlChannel = activeControl,
+                tunHandoffChannel = activeHandoff,
                 tunInterface = tunOwner,
             )
             return Session(
-                control = control,
-                handoff = handoff,
+                control = activeControl,
+                handoff = activeHandoff,
                 tunOwner = tunOwner,
                 resources = resources,
                 controlPort = port,
